@@ -66,12 +66,27 @@ TEST(OpdsServerStoreTest, OldMissingOrUnknownFieldsLoadAsAuthorTitle) {
   EXPECT_TRUE(store.getServer(3)->useServerFilename);
 }
 
+TEST(OpdsServerStoreTest, NewServerDefaultsToServerFilenameAndKeepsItAcrossReload) {
+  Storage.reset();
+  auto& store = OPDS_STORE;
+  store.release();
+  store.loadFromFile();
+  OpdsServer server;
+  server.name = "New";
+  server.url = "https://example.test/opds";
+  ASSERT_TRUE(store.addServer(server));
+  store.release();
+  ASSERT_TRUE(store.loadFromFile());
+  ASSERT_EQ(store.getCount(), 1u);
+  EXPECT_TRUE(store.getServer(0)->useServerFilename);
+  EXPECT_EQ(store.getServer(0)->filenameFormat, OpdsFilenameFormat::AUTHOR_TITLE);
+}
+
 TEST(OpdsServerStoreTest, FilenamePartialUpdatesPreserveBothOptionsAndMigrateLegacySelection) {
   JsonDocument doc;
   OpdsServer server;
-  EXPECT_FALSE(server.useServerFilename);
+  EXPECT_TRUE(server.useServerFilename);  // a new server starts with the toggle on
   server.filenameFormat = OpdsFilenameFormat::TITLE_AUTHOR;
-  server.useServerFilename = true;
   ASSERT_EQ(deserializeJson(doc, R"({"name":"Older client"})"), DeserializationError::Ok);
   ASSERT_TRUE(applyOpdsFilenameSettings(doc.as<JsonVariantConst>(), server));
   EXPECT_EQ(server.filenameFormat, OpdsFilenameFormat::TITLE_AUTHOR);
@@ -146,6 +161,7 @@ TEST(OpdsServerStoreTest, InvalidFoldersAndFailedSavesLeaveServerUnchanged) {
   OpdsServer server;
   server.name = "Calibre";
   server.downloadFolder = "/Books/Calibre";
+  server.useServerFilename = false;
   Storage.failNextWrite();
   EXPECT_FALSE(store.addServer(server));
   EXPECT_EQ(store.getCount(), 0u);

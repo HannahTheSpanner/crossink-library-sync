@@ -1,3 +1,9 @@
+## [Unreleased]
+
+### Changed
+
+- A new OPDS server starts with **Use Server Filename** on, so books are saved under the file name the server sends instead of a name the reader builds from author and title. This applies to servers added on the reader and in the web portal. Servers already saved keep their current setting, and the toggle can still be switched off per server. CrossInk's own default is off.
+
 ## [v2.0.0-library-sync.3] - 2026-12-04
 
 This fork is now built on CrossInk v2.0.0 final (released 2026-11-25). The two releases before it were built on that version's first release candidate. Everything in CrossInk's v2.0.0 notes below applies.

@@ -137,6 +137,7 @@ struct OpdsCatalogSmokeTest {
         OpdsServer server;
         server.name = "Calibre";
         server.url = "https://calibre.example/opds";
+        server.useServerFilename = false;
         require(OPDS_STORE.addServer(server), "cannot save folder fixture");
         std::snprintf(SETTINGS.opdsDownloadFolder, sizeof(SETTINGS.opdsDownloadFolder), "/Books");
         auto activity = std::make_unique<OpdsSettingsActivity>(renderer, mappedInputManager, OPDS_STORE.getCount() - 1);
@@ -146,7 +147,7 @@ struct OpdsCatalogSmokeTest {
       }
       case 1: {
         require(activityManager.isCurrentActivity(editor), "folder editor did not open");
-        require(!editor->editServer.useServerFilename, "new server filename toggle must default off");
+        require(!editor->editServer.useServerFilename, "server saved with the filename toggle off must open with it off");
         editor->selectedIndex = 4;
         editor->handleSelection();
         require(editor->editServer.filenameFormat == OpdsFilenameFormat::TITLE_AUTHOR, "filename choice missing");
