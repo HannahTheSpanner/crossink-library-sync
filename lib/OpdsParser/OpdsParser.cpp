@@ -100,16 +100,6 @@ OpdsParser::OpdsParser(OpdsEntry* entries, const size_t entryCapacity)
   resetXmlParser();
 }
 
-OpdsParser::OpdsParser(const OpdsEntrySink sink, void* sinkContext) : sink(sink), sinkContext(sinkContext) {
-  if (!sink) {
-    errorOccured = true;
-    errorReason = OpdsParserError::NO_ENTRY_BUFFER;
-    LOG_DBG("OPDS", "No entry sink supplied");
-  }
-
-  resetXmlParser();
-}
-
 OpdsParser::~OpdsParser() { destroyXmlParser(parser); }
 
 size_t OpdsParser::write(uint8_t c) { return write(&c, 1); }
@@ -127,10 +117,6 @@ size_t OpdsParser::write(const uint8_t* xmlData, const size_t length) {
 
   const char* currentPos = reinterpret_cast<const char*>(xmlData);
   size_t remaining = length;
-  // With XML_CONTEXT_BYTES=0, 1 KB slices keep expat's input buffer at 2 KB.
-  // Growing it to 4 KB needs a 4 KB block while the 2 KB one is still held,
-  // which X3/X4 often lack during an HTTPS fetch (library sync once failed
-  // with BUFFER_MEMORY). test/opds_parser_memory pins this.
   constexpr size_t chunkSize = 1024;
 
   while (remaining > 0) {
@@ -149,13 +135,9 @@ size_t OpdsParser::write(const uint8_t* xmlData, const size_t length) {
 
     if (XML_ParseBuffer(parser, static_cast<int>(toRead), 0) == XML_STATUS_ERROR) {
       errorOccured = true;
-      // A sink that stopped the parse surfaces as XML_ERROR_ABORTED; keep its
-      // more specific reason.
-      if (errorReason != OpdsParserError::SINK_ABORTED) {
-        errorReason = OpdsParserError::XML_PARSE;
-        LOG_DBG("OPDS", "Parse error at line %lu: %s", XML_GetCurrentLineNumber(parser),
-                XML_ErrorString(XML_GetErrorCode(parser)));
-      }
+      errorReason = OpdsParserError::XML_PARSE;
+      LOG_DBG("OPDS", "Parse error at line %lu: %s", XML_GetCurrentLineNumber(parser),
+              XML_ErrorString(XML_GetErrorCode(parser)));
       destroyXmlParser(parser);
       parser = nullptr;
       return 0;
@@ -170,7 +152,7 @@ void OpdsParser::flush() {
   if (!parser) return;
   if (XML_Parse(parser, nullptr, 0, XML_TRUE) != XML_STATUS_OK) {
     errorOccured = true;
-    if (errorReason != OpdsParserError::SINK_ABORTED) errorReason = OpdsParserError::XML_PARSE;
+    errorReason = OpdsParserError::XML_PARSE;
     destroyXmlParser(parser);
     parser = nullptr;
   }
@@ -195,19 +177,17 @@ bool OpdsParser::error() const { return errorOccured; }
 
 void OpdsParser::clear() {
   entryCount = 0;
-  entriesSeen = 0;
-  navigationEntriesSeen = 0;
-  sinkStopped = false;
   truncated = false;
   searchTemplate.clear();
+  searchDescriptionUrl.clear();
   nextPageUrl.clear();
   prevPageUrl.clear();
-  currentEntry.reset();
+  currentEntry = OpdsEntry{};
   currentText.clear();
   inEntry = inTitle = inAuthor = inAuthorName = inId = inSummary = false;
   summaryIsContent = descriptionMarkup = descriptionIsHtml = collectDescription = false;
   descriptionDepth = 0;
-  errorOccured = !sink && (!entries || entryCapacity == 0);
+  errorOccured = !entries || entryCapacity == 0;
   errorReason = errorOccured ? OpdsParserError::NO_ENTRY_BUFFER : OpdsParserError::NONE;
   resetXmlParser();
 }
@@ -273,9 +253,12 @@ void XMLCALL OpdsParser::startElement(void* userData, const XML_Char* name, cons
       const char* rel = findAttribute(atts, "rel");
       const char* type = findAttribute(atts, "type");
 
-      if (rel && strcmp(rel, "search") == 0) {
+      if (rel && strcmp(rel, "search") == 0 && !self->inEntry) {
         if (strstr(href, "{searchTerms}") != nullptr) {
           assignBounded(self->searchTemplate, href, MAX_SEARCH_TEMPLATE_CHARS);
+        } else if (type && std::strcmp(type, "application/opensearchdescription+xml") == 0 &&
+                   strnlen(href, MAX_SEARCH_TEMPLATE_CHARS + 1) <= MAX_SEARCH_TEMPLATE_CHARS) {
+          self->searchDescriptionUrl = href;
         }
       } else if (rel && strcmp(rel, "next") == 0 && !self->inEntry) {
         assignBounded(self->nextPageUrl, href, MAX_PAGE_URL_CHARS);
@@ -317,7 +300,7 @@ void XMLCALL OpdsParser::startElement(void* userData, const XML_Char* name, cons
 
   if (strcmp(name, "entry") == 0 || strstr(name, ":entry") != nullptr) {
     self->inEntry = true;
-    self->currentEntry.reset();
+    self->currentEntry = OpdsEntry{};
     self->inTitle = self->inAuthor = self->inAuthorName = self->inId = false;
     return;
   }
@@ -371,28 +354,12 @@ void XMLCALL OpdsParser::endElement(void* userData, const XML_Char* name) {
   }
 
   if (strcmp(name, "entry") == 0 || strstr(name, ":entry") != nullptr) {
-    ++self->entriesSeen;
-    // A link to another feed, usable or not; a book that lost its link stays a
-    // "book" so the page's unusable count still describes books.
-    if (self->currentEntry.type == OpdsEntryType::NAVIGATION && !self->currentEntry.href.empty()) {
-      ++self->navigationEntriesSeen;
-    }
     if (!self->currentEntry.title.empty() && !self->currentEntry.href.empty()) {
       if (self->currentEntry.type != OpdsEntryType::NAVIGATION)
         self->currentEntry.count = -1;
       else
         self->currentEntry.description[0] = '\0';
-      if (self->sink) {
-        if (!self->sinkStopped && !self->sink(self->sinkContext, self->currentEntry)) {
-          // Expat may still deliver buffered callbacks after a stop request;
-          // sinkStopped keeps them from reaching the sink.
-          self->sinkStopped = true;
-          self->errorOccured = true;
-          self->errorReason = OpdsParserError::SINK_ABORTED;
-          XML_StopParser(self->parser, XML_FALSE);
-        }
-        self->currentEntry.reset();
-      } else if (self->entryCount < self->entryCapacity) {
+      if (self->entryCount < self->entryCapacity) {
         self->entries[self->entryCount++] = std::move(self->currentEntry);
       } else {
         self->truncated = true;

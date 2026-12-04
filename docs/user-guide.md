@@ -191,7 +191,7 @@ book or image directly from another nearby CrossInk reader without joining a
 Wi-Fi network. See [Nearby File Transfer](./nearby-file-transfer.md) for the
 complete sender and receiver workflow.
 
-On readers with USB Drive support (X4 Pro, X4 Classic, Picco, Metalio E-Ink 4 and EEGO Reader A4), the screen also includes **USB Drive**. This exposes the reader's SD
+On X4 Pro, the screen also includes **USB Drive**. This exposes the reader's SD
 card to a computer over USB for direct file management. See the
 [USB Drive instructions](./installation.md#usb-drive) for the safe-eject and
 disconnect behavior.
@@ -290,7 +290,7 @@ individual global changes. **Delete Book Cache** does not reset these choices.
   - **Orientation**: How the screen is turned while reading: "Portrait" (default), "Landscape CW", "Portrait 180°", or "Landscape CCW".
   - **Screen Margins**: Opens **Top/Bottom** and **Left/Right** sliders. Each goes from 5 to 150 pixels with a live preview (default 5).
   - **Paragraph Alignment**: "Justify" (default), "Left", "Center", "Right", or "Book's Style".
-  - **Hyphenation**: Whether long words are split with a hyphen at the end of a line. The default is OFF. Korean text wraps at spaces when OFF; when ON, a Korean word may also split at a line end without a hyphen. **Hyphenation Packs** manages the per-language rules; see [SD language files](./languages.md).
+  - **Hyphenation**: Whether long words are split with a hyphen at the end of a line. The default is OFF. Korean text wraps at spaces when OFF; when ON, a Korean word may also split at a line end without a hyphen. **Hyphenation Packs** installs per-language rules from Wi-Fi or SD, including compatible packs outside the download catalog. See [Hyphenation packs](./languages.md#hyphenation-packs).
   - **Extra Paragraph Spacing**: ON (default) adds vertical space between paragraphs. OFF removes it and shows the book's first-line indentation when it has one.
   - **Force Paragraph Indents**: Indents every paragraph, whatever the book's own formatting; see [Reader Features](./reader-features.md#force-paragraph-indents).
 
@@ -298,7 +298,7 @@ individual global changes. **Delete Book Cache** does not reset these choices.
 
 - **Embedded Style**, **Images** (including **Display (B&W)**), **Focus Reading**, **Guide Dots**, **Dictionary**, and **Indexing Method** are also in the Reader settings. See [Reader Features](./reader-features.md) for what they do, including the [Focus Reading](./reader-features.md#focus-reading) guide.
 
-- **Disable Touchscreen** (touch devices): Block screen-touch input while a book is open, while leaving touch available in reader menus so you can turn it back on. To disable only touch page turns, use **Next Page** and **Previous Page** in **Settings > Controls > Taps & Gestures**.
+- **Disable Touchscreen** (touch devices): Block screen-touch input while a book is open, while leaving touch available in reader menus so you can turn it back on. On EEGO, restarting the device also re-enables the touchscreen automatically. To disable only touch page turns, use **Next Page** and **Previous Page** in **Settings > Controls > Taps & Gestures**.
 
 - **Status Bars**: Set up the bars shown while reading. Open **Settings > Reader > Status Bars**, or the Reader Menu's **Settings** tab > **Status Bars**. A preview shows the result at its reading position.
   - **Top Status Bar** and **Bottom Status Bar** (EPUB and TXT): Each has three left slots, one center slot, and three right slots. Fill a slot with any of: Clock and Date (devices with a clock), Battery, Time Left (book or chapter), Chapter Page Count (for example 5/25; it changes with font size and margins), Stable Page Numbers (needs page reference information in the EPUB; see [Stable Page Numbers](./reader-features.md#stable-page-numbers)), Book Progress Percentage, Title (book or chapter), or Empty.
@@ -384,7 +384,7 @@ Which entries you see depends on your device. Button devices show **Front Button
 
 - **About**: Shows the device model, software version, screen, storage, and memory details. Use the buttons or swipe to scroll; **Back** returns to Settings. The figures are captured when the screen opens; reopen it for a fresh snapshot. See [Troubleshooting](./troubleshooting.md#device-information). You can also choose **Export** to save a support file (`/crossink-support.json`) to the SD card, with device and global settings alone or with the last opened EPUB's saved settings without its title or filename. Nothing is uploaded. See [export coverage and privacy](./troubleshooting.md#export-support-information).
 
-- **Language** (in **Device**): Set the menu language. CrossInk supports 28 languages: English, Spanish, French, German, Czech, Brazilian Portuguese, Russian, Swedish, Romanian, Catalan, Ukrainian, Belarusian, Italian, Polish, Finnish, Danish, Dutch, Turkish, Kazakh, Hungarian, Lithuanian, Slovenian, Valencian, Hebrew, Vietnamese, Slovak, Portuguese (Portugal), and Arabic. English is included. Download other languages on the reader or install them from SD; see [Languages](./languages.md).
+- **Language** (in **Device**): Set the menu language. English is included. Download other interface languages on the reader or install them from SD; see [Languages](./languages.md). Text that has not been translated appears in English.
 
 #### 3.6.5 OPDS Servers (Multiple Libraries)
 
@@ -429,29 +429,6 @@ Keep folder names short and simple, for example `/Books/Calibre`.
 The OPDS Browser supports browsing, searching, and downloading from compatible
 online catalogs. Some catalogs require an account. Buying books and signing in
 through services that need a separate approval flow are not supported here.
-
-##### Syncing missing books
-
-The OPDS Browser (in **File Transfer**) can download every book in a catalog that is not already on the device, in one go. This mirrors the "Sync missing books" action of KOReader's [Library Sync plugin](https://github.com/komadorirobin/library-sync.koplugin). It works with both OPDS 1 (Atom) and OPDS 2 (JSON) catalogs.
-
-- On a server's top level, **Sync missing books** appears as the first row when the catalog has an "All Books" (or "Catalog") entry, and syncs that whole catalog. Grimmory and BookOrbit both provide one.
-- Inside any catalog that lists books (a shelf, a series, a search result), the first row syncs that catalog instead. All of its pages are checked, even if you are viewing a later page. An OPDS 2 page whose books are only previews of its groups offers its "All Books" entry instead, if it has one.
-
-A sync runs in three steps:
-
-1. **Check this device.** The card is scanned for EPUB files. A catalog book counts as already present when a local file carries any name a downloader would give it (`Author - Title`, `Title - Author`, `Last, First - Title`, `Title, The - Author`, the bare title, or the server's own file name from its link), compared without regard to case, accents or punctuation. Books the Library index knows by EPUB title and author also count, as do books an earlier sync downloaded from the same server, even if they were renamed on the server since.
-2. **Check the catalog.** Every page of the catalog is fetched. If any page cannot be read after three attempts, the sync stops before downloading anything. Entries without an EPUB link (for example PDF-only books, or OPDS 2 books that must be bought or need LCP) are counted and skipped.
-3. **Download.** After you confirm the count, missing books are saved exactly as the browser would save them: to the server's **Download Folder**, named with its **Filename** format, or with the server's own file name when **Use Server Filename** is on. OPDS 2 books that link to a publication page rather than the EPUB are resolved first, as the browser does. One failed book does not stop the rest; the sync stops early only if you cancel or the SD card is full.
-
-Nothing is ever replaced or deleted. With **Use Server Filename** on, a book whose server file name is already on the card is counted as already present and skipped. Deleting a synced book from the device means the next sync downloads it again.
-
-##### HTTPS servers and memory (X3 and X4)
-
-HTTPS sends data in records of up to 16 KB, and the reader has to hold a whole record in one block of memory before it can decrypt it. The X3 and X4 have no PSRAM, so when the OPDS Browser opens they set aside one record-sized buffer before WiFi starts, and they ask the server for 2 KB records. If the server agrees, the buffer is handed back straight away; the serial log then shows `Server accepted 2048-byte TLS records`. Otherwise book downloads, which keep one full-record buffer for the whole transfer, use the buffer that was set aside. Either way, large book lists and EPUB downloads load the same as small pages.
-
-Sync missing books needs more memory than browsing, because it keeps its list of the books on the card while it reads each catalog page. When you start it, the browser frees the page it was showing and loads it again when the sync screen closes. The serial log shows the free memory before each catalog page (`[OSY] Page 1 attempt 1: heap free=... largest=...`). A sync that still runs out shows "Memory error" instead of "Failed to fetch feed".
-
-Brief connection failures and server errors are retried automatically before an error is shown: catalog pages up to three times, downloads twice. A failed download shows the server's HTTP status when there was one (`HTTP 404` means the book no longer exists, `HTTP 5xx` a problem on the server); **Retry** downloads that book again and **Back** returns to its catalog page.
 
 #### 3.6.6 Web Settings (Wi-Fi + OPDS)
 
@@ -609,7 +586,7 @@ If new images are not being picked, upload them through **File Transfer** or
 
 ### 3.9 Custom Fonts (SD Card)
 
-CrossInk can load extra fonts from the SD card, beyond the built-in Lexend Deca and Bitter families (and EB Garamond on the X4 Classic, X4 Pro, Sticky and Picco). On the X3 and X4, this fork's EB Garamond is an SD font: copy the `EB Garamond` folder from a release's `EB-Garamond-SD-font.zip` to `/.fonts/`. Custom fonts can cover more scripts, including CJK (Chinese, Japanese, Korean).
+CrossInk can load extra fonts from the SD card, beyond the built-in Lexend Deca and Bitter families. Custom fonts can cover more scripts, including CJK (Chinese, Japanese, Korean).
 
 There are three ways to install fonts:
 
@@ -701,7 +678,11 @@ Choose **Disabled** in **Next Page** or **Previous Page** to stop touch page
 turns in that direction without disabling the touchscreen's vertical reader-menu
 or frontlight gestures. **Disable Touchscreen**, in **Settings > Reader**,
 prevents screen-touch input while a book is open but keeps it available in
-reader menus. For the different touch selection gestures used by [dictionary
+reader menus. On **EEGO**, Up + Down is reserved for hardware reset and is
+unavailable as a shortcut or Quick Actions trigger. Restarting the EEGO
+automatically re-enables touch, even if it was disabled before the restart;
+other devices keep their existing touch setting. For the different touch
+selection gestures used by [dictionary
 lookup](./dictionary.md#looking-up-a-word) and [clippings](./reader-features.md#clippings-and-highlights), see those feature guides.
 
 On devices with multi-touch support, you can also assign actions to two-finger

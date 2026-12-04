@@ -22,23 +22,7 @@ StaticSemaphore_t sampleStorage, stoppedStorage, modeStorage;
 SemaphoreHandle_t sampleSignal = nullptr, stoppedSignal = nullptr, modeMutex = nullptr;
 uint64_t wakePins = 0;
 constexpr uint32_t ADC_POLL_MS = 10;
-#if FREEINK_DEVICE_METALIO_EINK4
-// The Metalio's page buttons sit behind a TCA9555 I2C expander, so each sample
-// is a Wire transfer (through the SDK's shared-bus lock) rather than a GPIO
-// read. Give the task the headroom the I2C driver needs; the board has PSRAM
-// and this static stack costs 2 KB of internal RAM once.
-constexpr uint32_t CAPTURE_STACK_BYTES = 4096;
-// No GPIO edge announces an expander button, so the task polls it. While a
-// button was pressed recently it polls at the expander helper's own 20 ms
-// sample cadence (page turns in a row stay crisp); after a few quiet seconds
-// it backs off to 100 ms, which keeps the shared I2C bus mostly idle at the
-// cost of up to 100 ms on the first press after a pause.
-constexpr uint32_t POLLED_BUTTON_ACTIVE_MS = 20;
-constexpr uint32_t POLLED_BUTTON_QUIET_MS = 100;
-constexpr uint32_t POLLED_BUTTON_ACTIVE_WINDOW_MS = 5000;
-#else
 constexpr uint32_t CAPTURE_STACK_BYTES = 2048;
-#endif
 // A separate, never-begun decoder reads existing SDK button mappings without
 // initializing touch/I2C a second time. Only this task accesses its state.
 InputManager captureDecoder;
@@ -158,15 +142,7 @@ void captureButtons(void*) {
     const bool analog = BoardConfig::ACTIVE.inputStyle == BoardConfig::InputStyle::XteinkAdcLadder;
     const bool sharedHeld = BoardConfig::ACTIVE.inputStyle == BoardConfig::InputStyle::DigitalConfirmPowerHold &&
                             captureDecoder.isPowerButtonPhysicallyPressed();
-#if FREEINK_DEVICE_METALIO_EINK4
-    static uint32_t lastButtonActivityMs = 0;
-    if (changed || pulses || raw != 0) lastButtonActivityMs = now;
-    const uint32_t idleMs =
-        now - lastButtonActivityMs < POLLED_BUTTON_ACTIVE_WINDOW_MS ? POLLED_BUTTON_ACTIVE_MS : POLLED_BUTTON_QUIET_MS;
-#else
-    const uint32_t idleMs = 250;
-#endif
-    const uint32_t waitMs = debouncing || (analog && held) ? 2 : analog || sharedHeld || wakePins == 0 ? 10 : idleMs;
+    const uint32_t waitMs = debouncing || (analog && held) ? 2 : analog || sharedHeld || wakePins == 0 ? 10 : 250;
     const TickType_t ticks = pdMS_TO_TICKS(waitMs);
     xSemaphoreTake(sampleSignal, ticks > 0 ? ticks : 1);
   }
@@ -286,6 +262,8 @@ void InputWake::stopCapture() {
 
 bool InputWake::capturing() { return captureEnabled; }
 
+bool InputWake::hasPendingEdge() { return wakeSignal && uxSemaphoreGetCount(wakeSignal) != 0; }
+
 bool InputWake::hasPendingButtons() {
   if (!captureEnabled) return false;
   portENTER_CRITICAL(&bufferMux);
@@ -331,6 +309,7 @@ bool InputWake::startCapture() { return false; }
 void InputWake::stopCapture() {}
 bool InputWake::capturing() { return false; }
 bool InputWake::hasPendingButtons() { return false; }
+bool InputWake::hasPendingEdge() { return false; }
 ButtonInputBuffer::Frame InputWake::takeFrame() { return {}; }
 void InputWake::setSharedConfirmPowerShortPressEmitsPower(bool enabled) {
   InputManager::setSharedConfirmPowerShortPressEmitsPower(enabled);

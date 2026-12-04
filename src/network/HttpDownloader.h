@@ -4,12 +4,17 @@
 
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
 #include "HttpRequestDiagnostics.h"
+
+namespace freeink {
+class SecureHttpClient;
+}
 
 /**
  * HTTP client utility for fetching content and downloading files.
@@ -40,6 +45,25 @@ class HttpDownloader {
     WOLFSSL,
   };
 
+  // Stack-scoped synchronous operation only, never an activity member. Opt-in
+  // WOLFSSL reuse; no transport or authentication policy changes. At most eight
+  // acquisitions or 30 seconds may share a client before the next request
+  // replaces it. Destruction ends retention immediately; no idle/background task.
+  class Session {
+   public:
+    Session();
+    ~Session();
+    Session(const Session&) = delete;
+    Session& operator=(const Session&) = delete;
+    void reset();
+    // Downloader implementation hook; callers only pass this via options.
+    freeink::SecureHttpClient* acquire(const std::string& url);
+
+   private:
+    struct State;
+    std::unique_ptr<State> state_;
+  };
+
   struct DownloadOptions {
     explicit DownloadOptions(bool preservePartial = false, bool resumePartial = false,
                              CancelCallback shouldCancel = nullptr, size_t bufferSize = 0,
@@ -50,17 +74,26 @@ class HttpDownloader {
           bufferSize(bufferSize),
           transport(transport) {}
 
+    Session* session = nullptr;       // Borrowed; default preserves one-request lifetime.
+    std::string* finalUrl = nullptr;  // Receives only a successful final response URL.
+    uint8_t maxAttempts = 20;         // File reconnect budget, clamped to [1, 20].
     // Borrowed for the synchronous call; never forwarded to a different origin.
     const std::vector<Header>* headers = nullptr;
+    // Opt-in, bounded 401 body sink. Never feeds an error body to a file/parser.
+    // A captured challenge is still UNAUTHORIZED; callers decide whether to retry.
+    DataCallback authChallenge;
     bool preservePartial;
     bool resumePartial;
     CancelCallback shouldCancel;
     size_t bufferSize;
+    // ESP_HTTP receive storage, separate from the streamed body chunk. Zero
+    // preserves the 4 KiB default; official small-header asset requests use 1 KiB.
+    uint16_t httpReceiveBufferSize = 0;
     Transport transport;
     // Borrowed only for this synchronous request. Basic credentials are sent
     // only to this origin; empty keeps the request URL as the credential origin.
     std::string_view authorizationOrigin;
-    // Download to "<destPath>.part" and rename it over destPath only once the
+    // Download into the private transfer directory and publish to destPath once the
     // transfer succeeds, so a failed or interrupted download never replaces
     // (or deletes) an existing file and never leaves a truncated one behind
     // under the real name.
@@ -102,37 +135,7 @@ class HttpDownloader {
     std::string_view overwriteApprovedPath;
     // Receives the chosen path, including when FILE_EXISTS requests approval.
     std::string* resolvedPath = nullptr;
-    // For a batch of downloads (library sync): a running estimate of free SD
-    // space shared across them, so each download does not recount free
-    // clusters. On a 32 GB FAT32 card that count reads ~15,000 sectors.
-    // 0 means unknown, and the next download measures it. A successful
-    // download lowers the estimate by the file size rounded up generously
-    // (see reservedBytesForFile). When the estimate says a file may not fit,
-    // the space is measured again before giving up. Used with checkFreeSpace.
-    uint64_t* freeSpaceEstimate = nullptr;
-    // downloadToFile only (streamUrl reports through HttpRequestDiagnostics):
-    // receives the final HTTP status, 0 when no response arrived (connect,
-    // TLS, or transport failure), otherwise the status code, which is 200 for
-    // a body that was cut short. Lets callers retry transient failures
-    // without retrying a definitive answer such as 401 or 404.
-    int* responseStatus = nullptr;
   };
-
-  // True for failures worth retrying: no response, a body cut short, or a
-  // server-side/temporary status (408, 429, 5xx). Client errors, a full SD
-  // card, file errors and cancellation are definitive.
-  static bool isRetryable(DownloadError result, int responseStatus);
-
-  // Space a downloaded file is assumed to take when updating a free-space
-  // estimate: its size rounded up to 128 KiB, the largest cluster size SD
-  // cards normally use, plus 128 KiB for directory entries and the small
-  // files a sync writes alongside it. Overestimating only means an early
-  // re-measure near a full card; underestimating could start a download
-  // that cannot fit.
-  static constexpr uint64_t FREE_SPACE_ROUNDING = 128 * 1024;
-  static constexpr uint64_t reservedBytesForFile(const uint64_t fileBytes) {
-    return (fileBytes + FREE_SPACE_ROUNDING - 1) / FREE_SPACE_ROUNDING * FREE_SPACE_ROUNDING + FREE_SPACE_ROUNDING;
-  }
 
   /**
    * Fetch text content from a URL with optional credentials.

@@ -23,9 +23,6 @@ struct OpdsCatalogSmokeTest {
   using State = OpdsBookBrowserActivity::BrowserState;
   using Request = OpdsBookBrowserActivity::DownloadRequest;
   static constexpr const char* ORIGINAL_TITLE = "Original requested book";
-  // The /fiction fixture: row 0 is "Sync missing books", then three books.
-  static constexpr size_t FIXTURE_ROWS = 4;
-  static constexpr int TIME_MACHINE_ROW = 3;
 
   static void require(bool ok, const char* message) {
     if (ok) return;
@@ -40,12 +37,12 @@ struct OpdsCatalogSmokeTest {
   static void start(OpdsBookBrowserActivity& browser) {
     {
       RenderLock lock;
-      require(browser.entries && browser.rowCount() == FIXTURE_ROWS && browser.hasSyncRow, "fixture catalog missing");
-      browser.selectorIndex = TIME_MACHINE_ROW;
+      require(browser.entries && browser.entryCount == 3, "fixture catalog missing");
+      browser.selectorIndex = 2;
       browser.topIndex = 0;
       browser.descriptionLines.emplace_back("Allocated preview text that must be released before TLS");
     }
-    browser.requestDownload(browser.rowEntry(TIME_MACHINE_ROW));
+    browser.requestDownload(browser.entries[2]);
     RenderLock lock;
     require(browser.state == State::DOWNLOADING, "download did not start");
     require(!browser.entries && browser.entryCount == 0, "catalog retained during download");
@@ -56,11 +53,10 @@ struct OpdsCatalogSmokeTest {
   static void restored(OpdsBookBrowserActivity& browser) {
     render();
     RenderLock lock;
-    require(browser.state == State::BROWSING && browser.entries && browser.rowCount() == FIXTURE_ROWS,
-            "catalog not restored");
-    require(browser.selectorIndex == TIME_MACHINE_ROW && browser.topIndex == 0, "browsing position lost");
+    require(browser.state == State::BROWSING && browser.entries && browser.entryCount == 3, "catalog not restored");
+    require(browser.selectorIndex == 2 && browser.topIndex == 0, "browsing position lost");
     require(browser.currentPath == "/fiction" && browser.navigationHistory.size() == 1 &&
-                browser.navigationHistory[0].path.empty() && !browser.searchTemplate.empty(),
+                browser.navigationHistory[0].empty() && !browser.searchTemplate.empty(),
             "navigation/search lost");
     require(!browser.catalogReleasedForDownload, "release state not reset");
   }
@@ -69,7 +65,7 @@ struct OpdsCatalogSmokeTest {
     {
       RenderLock lock;
       browser.currentPath = "/fiction";
-      browser.navigationHistory.push_back(OpdsBookBrowserActivity::HistoryEntry{});
+      browser.navigationHistory.emplace_back("");
     }
     browser.fetchFeed(browser.currentPath);
     start(browser);
@@ -337,8 +333,8 @@ struct OpdsCatalogSmokeTest {
       case 4: {
         RenderLock lock;
         // The callback must use its owned request, even if this row changes.
-        browser->rowEntry(browser->selectorIndex).title = "Wrong replacement book";
-        browser->rowEntry(browser->selectorIndex).href = "/books/wrong.epub";
+        browser->entries[browser->selectorIndex].title = "Wrong replacement book";
+        browser->entries[browser->selectorIndex].href = "/books/wrong.epub";
       }
         closeConfirmation(false);
         break;
@@ -361,7 +357,7 @@ struct OpdsCatalogSmokeTest {
         browser->server.filenameFormat = OpdsFilenameFormat::TITLE_AUTHOR;
         browser->server.useServerFilename = false;
         require(Storage.writeFile("/books/The Time Machine - H. G. Wells.epub", "original"), "overwrite fixture");
-        browser->requestDownload(browser->rowEntry(TIME_MACHINE_ROW));
+        browser->requestDownload(browser->entries[2]);
         require(browser->entries != nullptr, "catalog released before initial overwrite approval");
         break;
       case 6:
@@ -378,7 +374,7 @@ struct OpdsCatalogSmokeTest {
         require(Storage.mkdir("/books/Calibre"), "custom folder fixture");
         require(Storage.writeFile("/books/Calibre/The Time Machine - H. G. Wells.epub", "original"),
                 "custom collision");
-        browser->requestDownload(browser->rowEntry(TIME_MACHINE_ROW));
+        browser->requestDownload(browser->entries[2]);
         require(browser->entries != nullptr, "custom folder ignored for overwrite lookup");
         break;
       case 8:
@@ -390,7 +386,7 @@ struct OpdsCatalogSmokeTest {
         require(Storage.remove("/books/Calibre/The Time Machine - H. G. Wells.epub"), "remove custom collision");
         browser->server.downloadFolder = "/";
         require(Storage.writeFile("/The Time Machine - H. G. Wells.epub", "original"), "root collision");
-        browser->requestDownload(browser->rowEntry(TIME_MACHINE_ROW));
+        browser->requestDownload(browser->entries[2]);
         require(browser->entries != nullptr, "root override ignored for overwrite lookup");
         break;
       case 10:

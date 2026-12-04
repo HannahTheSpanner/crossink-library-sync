@@ -47,7 +47,7 @@ const char* bookStatus(BookStatus status) {
 }  // namespace
 void normalizeBookValues(BookContext& b, const uint16_t* g) {
   auto& v = b.values;
-  if (v[Reader_fontFamily] >= BuiltinFontFamilyCount) {
+  if (v[Reader_fontFamily] >= 2) {
     v[Reader_fontFamily] = g[fontFamily];
     b.fallbackMask |= 1U << Reader_fontFamily;
   }
@@ -167,6 +167,7 @@ bool Writer::snapshot(const Snapshot& d) {
     field("resetReasonEspIdf", h.resetReason);
   }
   stringField("displayController", h.displayController);
+  if (h.displayPanel) stringField("displayPanel", h.displayPanel);
   text("\"espIdfVersion\":");
   string(h.sdk);
   text("},\"globalPreferences\":{\"source\":\"loaded_in_memory\",\"numericEncoding\":\"firmware_enum_or_units\",");

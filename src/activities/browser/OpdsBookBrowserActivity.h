@@ -15,6 +15,7 @@
 #include "activities/Activity.h"
 #include "activities/ScreenTransitionRefresh.h"
 #include "network/HttpDownloader.h"
+#include "network/OpdsCatalogClient.h"
 #include "util/ButtonNavigator.h"
 
 /**
@@ -65,54 +66,23 @@ class OpdsBookBrowserActivity final : public Activity {
   BrowserState state = BrowserState::LOADING;
   ScreenTransitionRefresh screenTransitionRefresh;
   std::unique_ptr<OpdsEntry[]> entries;
-  // Parsed entries plus the synthetic next-page row, which is appended.
-  static constexpr size_t OPDS_BROWSER_ENTRY_CAPACITY = MAX_OPDS_FEED_ENTRIES + 1;
-  // The list shows up to two synthetic rows before the parsed entries: "Sync
-  // missing books" and the previous-page link. They live here rather than in
-  // the array, so inserting them never moves the parsed entries (each is
-  // ~400 bytes, 50 of them per page), and the array keeps the parser's layout.
-  static constexpr size_t MAX_LEADING_ROWS = 2;
-  static constexpr size_t OPDS_BROWSER_ROW_CAPACITY = OPDS_BROWSER_ENTRY_CAPACITY + MAX_LEADING_ROWS;
-  std::array<OpdsEntry, MAX_LEADING_ROWS> leadingRows{};
-  size_t leadingRowCount = 0;
-  // 848 bytes owned by this activity; reused each render rather than allocated on the task stack.
-  std::array<std::array<char, 16>, OPDS_BROWSER_ROW_CAPACITY> countLabels{};
+  static constexpr size_t OPDS_BROWSER_ENTRY_CAPACITY = MAX_OPDS_FEED_ENTRIES + 2;
+  // 832 bytes owned by this activity; reused each render rather than allocated on the task stack.
+  std::array<std::array<char, 16>, OPDS_BROWSER_ENTRY_CAPACITY> countLabels{};
   size_t entryCount = 0;
   bool hasPrevPageRow = false;
   bool hasNextPageRow = false;
-  // Row 0 can be "Sync missing books": bulk-download what syncFeedUrl lists
-  // and the card lacks (OpdsLibrarySyncActivity).
-  bool hasSyncRow = false;
-  // List rows: the leading rows, then the parsed entries (plus next page).
-  size_t rowCount() const { return leadingRowCount + entryCount; }
-  OpdsEntry& rowEntry(const size_t row) {
-    return row < leadingRowCount ? leadingRows[row] : entries[row - leadingRowCount];
-  }
-  const OpdsEntry& rowEntry(const size_t row) const {
-    return row < leadingRowCount ? leadingRows[row] : entries[row - leadingRowCount];
-  }
-  // Adds a synthetic row before the parsed entries (sync first, then previous page).
-  void addLeadingRow(std::string title, std::string href);
-  std::string syncFeedUrl;
-  std::string syncFeedTitle;
-  // A catalogue's first page and title. Pagination keeps them, so a sync
-  // started from page 3 still walks the whole catalogue.
-  struct HistoryEntry {
-    std::string path;
-    std::string feedRoot;
-    std::string feedTitle;
-  };
-  std::vector<HistoryEntry> navigationHistory;
+  std::vector<std::string> navigationHistory;
   std::string currentPath;
-  std::string feedRootPath;
-  std::string feedTitle;
   std::string searchTemplate;
+  std::string searchBaseUrl;  // Final feed/descriptor URL; templates remain unencoded until expansion.
   int selectorIndex = 0;
   std::string errorMessage;
   std::string statusMessage;
   size_t downloadProgress = 0;
   size_t downloadTotal = 0;
 
+  OpdsCatalogClient catalogClient;
   OpdsServer server;  // Copied at construction — safe even if the store changes during browsing
 
   freeink::ui::GfxRendererTarget uiTarget;  // must precede `app`: the app holds a reference to it
@@ -136,17 +106,6 @@ class OpdsBookBrowserActivity final : public Activity {
   bool catalogReleasedForDownload = false;
   int downloadSelectorIndex = 0;
   int downloadTopIndex = 0;
-  // Overwrite approval and final HTTP status of the download in progress,
-  // kept for the error screen and its Retry.
-  std::string downloadApprovedPath;
-  int downloadStatus = 0;
-  // Set while the error screen shows a failed download: Retry repeats that
-  // download and Back returns to the catalog. Null for feed errors.
-  std::unique_ptr<DownloadRequest> retryDownload;
-  std::string retryApprovedPath;
-  // Set when the library sync screen closes: launchLibrarySync() freed the
-  // page to give the sync more memory, and loop() fetches it again.
-  bool reloadAfterSync = false;
 
   // Single screen fn dispatching on `state`: every state shares the themed
   // header and gets built through FreeInkUI.
@@ -174,8 +133,6 @@ class OpdsBookBrowserActivity final : public Activity {
   bool appendEntry(OpdsEntry&& entry);
   void navigateToEntry(const OpdsEntry& entry, bool pageLink);
   void navigateBack();
-  void addSyncRow(const std::string& pageUrl, bool groupedFeed);
-  void launchLibrarySync();
   bool loadPublication(OpdsEntry& book, const std::string& url);
   void openPublication(OpdsEntry& book);
   void requestDownload(const OpdsEntry& book);
