@@ -15,6 +15,10 @@
 #include <HalFrontlight.h>
 #endif
 
+#if FREEINK_DEVICE_METALIO_EINK4
+#include <MetalioEInk4Board.h>
+#endif
+
 #if FREEINK_DEVICE_PICCO
 #include <driver/gpio.h>
 #include <esp_attr.h>
@@ -201,6 +205,13 @@ void HalPowerManager::startDeepSleep(HalGPIO& gpio) const {
   // deep-sleep command while its rail is still up (enterDeepSleep() in main.cpp
   // guarantees that ordering).
   freeink::PowerManager::powerDownRailsForSleep();
+
+#if FREEINK_DEVICE_METALIO_EINK4
+  // Deep sleep leaves the board, its 4G modem and audio module powered, so
+  // cut the power instead; the power button cold-boots the device. The helper
+  // returns only while USB keeps the board up, and then deep sleep follows.
+  if (!freeink::metalio::powerOff()) LOG_ERR("PWR", "Metalio power-off request failed");
+#endif
 
   // The SDK convenience helper currently isolates every GPIO after arming the
   // wake source. On the ESP32-C3 that overwrites the power pin's sleep input
