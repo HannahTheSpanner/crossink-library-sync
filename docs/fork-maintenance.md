@@ -80,6 +80,13 @@ are the ones to look for in `git log e981fee..main`.
    ("Syncing missing books"), `docs/installation.md`, `docs/index.md`,
    `docs/metalio-eink4.md`, `docs/eego-a4.md`, this file, and the release
    notes file for the version.
+10. **`feat: default new OPDS servers to the server's filename`.** One
+    default in `src/OpdsServerStore.h` (`useServerFilename = true`), the
+    matching new-server default in `web/pages/settings.js`, and two lines in
+    `src/OpdsServerStore.cpp` that keep stored and migrated servers off when
+    the field is missing. Upstream's default is off, so its
+    `OpdsServerStoreTest` and simulator smoke test are adjusted to set the
+    toggle off explicitly. Drop it if CrossInk changes its own default.
 
 ## Decided in the v2.0.0 final port
 
@@ -120,6 +127,8 @@ are the ones to look for in `git log e981fee..main`.
   (`CROSSINK_ASSET_BASE_URL`). This fork's builds are not given one, so packs
   are installed from the SD card (`docs/languages.md`). Font downloads are
   unaffected.
+- **Server filename default** (2026-12-04). New OPDS servers start with Use
+  Server Filename on (carry group 10). Existing servers are not changed.
 
 ## Open questions
 

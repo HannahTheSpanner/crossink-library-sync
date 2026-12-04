@@ -2131,7 +2131,9 @@ the bank with older firmware drops the extension without deleting its SD sources
 ## OPDS server filenames
 
 Each server in `/.crosspoint/opds.json` stores `filenameFormat` (`author_title` or
-`title_author`) and `useServerFilename` (boolean, default `false`). When enabled,
+`title_author`) and `useServerFilename` (boolean). A server added on the reader or
+in the web portal starts with it `true`; a stored server without the field loads as
+`false`. When enabled,
 a safe server filename takes precedence; otherwise the selected format is used.
 Legacy `filenameFormat: "server_filename"` loads as `author_title` with the toggle
 on. Missing fields in web API updates preserve existing values. No EPUB cache or
