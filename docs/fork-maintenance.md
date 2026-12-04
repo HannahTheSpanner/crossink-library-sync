@@ -125,15 +125,41 @@ are the ones to look for in `git log e981fee..main`.
 - Picco: text anti-aliasing on pages with images is now upstream's own
   implementation and has not been compared on a Picco with the one in
   `v2.0.0-library-sync.2-picco.1`.
+- Flash room for EB Garamond. The X4 Pro, EEGO A4 and Metalio images are
+  within 2% of their app partition (see Flash headroom). If a later CrossInk
+  release no longer fits with the font built in, the choices are fewer
+  built-in styles, a smaller character set, or the SD font pack on those
+  boards as on the X3 and X4.
+
+## Flash headroom
+
+Image sizes as built for the v2.0.0 final port (pull request #6). Every board
+but the Picco has a 6,553,600-byte app partition, and
+`scripts/check_firmware_size.py` fails the build when an image does not fit.
+
+| Image | Size (bytes) | Free (bytes) |
+| --- | ---: | ---: |
+| X3 + X4 | 6,347,904 | 205,696 |
+| X4 Classic | 6,302,816 | 250,784 |
+| X4 Pro | 6,439,680 | 113,920 |
+| Sticky | 6,346,880 | 206,720 |
+| EEGO Reader A4 | 6,432,944 | 120,656 |
+| Metalio E-Ink 4 | 6,418,880 | 134,720 |
+| Picco (15,138,816-byte partition) | 6,452,848 | 8,685,968 |
+
+EB Garamond's four built-in styles take 609,716 bytes of every image except
+the X3 + X4 one, which does not carry the font.
 
 ## Building and CI notes
 
 - Firmware is built by `.github/workflows/build-firmware.yml` on every push:
   host tests, seven firmware images and the EB Garamond SD font pack.
-  Upstream's `CI (build)` also runs on pull requests.
-- Upstream's `cppcheck` job fails on upstream's own files, which turns its
-  `Test Status` red. That is left for upstream as long as no file of this
-  fork is named in its log.
+- Upstream's `CI (build)` also runs on pull requests: clang-format 21 over
+  the whole tree, cppcheck on the `default` environment, upstream's EEGO A4
+  contract tests and four firmware builds. All of it passes at this base
+  with the fork's changes, so a red job there is a finding, not noise. (On
+  the release-candidate base its cppcheck job failed on upstream's own
+  files.)
 - Upstream's `I18nTranslationTest` fails here, because the fork's English
   strings are not in the community translation files. That is by design (new
   English keys do not need translations) and the fork's host test job does
