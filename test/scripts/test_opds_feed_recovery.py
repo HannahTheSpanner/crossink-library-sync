@@ -33,12 +33,22 @@ prefix = r'''
 #include <cassert>
 #include <cstdio>
 #include <functional>
+#include <iterator>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 
 #define LOG_DBG(...) ((void)0)
 #define LOG_ERR(...) ((void)0)
+inline void delay(unsigned long) {}
+constexpr int FEED_ATTEMPTS = 3;
+constexpr unsigned long RETRY_BACKOFF_MS = 1000;
+// The real retryBackoff() polls the cancel check during a timed pause; the
+// harness has no clock, so it checks once and does not wait.
+template <typename Cancelled>
+bool retryBackoff(unsigned long, Cancelled&& cancelled) { return cancelled(); }
+struct MappedInputManager { enum class Button { Back }; };
 struct RenderLock {};
 struct I18n { static I18n& getInstance() { static I18n value; return value; } const char* getCode() const { return "en"; } };
 void replaceFolderEmoji(std::string&) {}
@@ -47,7 +57,7 @@ constexpr const char *STR_MEMORY_ERROR = "memory", *STR_NO_SERVER_URL = "no serv
   *STR_FEED_UNAUTHORIZED = "unauthorized", *STR_FEED_REDIRECTED = "redirected",
   *STR_FEED_SERVER_ERROR = "server error", *STR_FEED_UNREACHABLE = "unreachable",
   *STR_FETCH_FEED_FAILED = "fetch", *STR_PREV_PAGE = "previous", *STR_NEXT_PAGE = "next",
-  *STR_NO_ENTRIES = "empty";
+  *STR_NO_ENTRIES = "empty", *STR_OPDS_SYNC_MISSING = "Sync missing books";
 const char* tr(const char* text) { return text; }
 struct HttpDownloader {
   enum DownloadError { OK, HTTP_ERROR, UNAUTHORIZED, FILE_ERROR };
@@ -62,17 +72,32 @@ struct HttpDownloader {
   static inline int status = 200;
   static inline bool withheld = false;
   static inline size_t delivered = 0;
+  static inline int requests = 0;
+  static inline int failFirst = 0;  // leading attempts answered with 503
+  static bool isRetryable(DownloadError result, int responseStatus) {
+    if (result != HTTP_ERROR) return false;
+    return responseStatus <= 0 || responseStatus == 200 || responseStatus == 206 || responseStatus == 408 ||
+           responseStatus == 429 || responseStatus >= 500;
+  }
   static DownloadError streamUrl(const std::string& url, const std::function<bool(const uint8_t*, size_t)>& cb,
                                 std::nullptr_t, const std::string&, const std::string&, DownloadOptions options,
                                 HttpRequestDiagnostics* diagnostics = nullptr) {
     requestedUrl = url;
     urls.push_back(url);
+    ++requests;
     const auto it = documents.find(url);
     const auto& payload = it == documents.end() ? response : it->second.first;
-    if (options.finalUrl) *options.finalUrl = it == documents.end() ? url : it->second.second;
     assert(options.authorizationOrigin == "http://opds.example/recent");
     HttpRequestDiagnostics local;
     if (!diagnostics) diagnostics = &local;
+    if (failFirst > 0) {
+      --failFirst;
+      // As the real downloader: a failed request reports no final URL.
+      if (options.finalUrl) options.finalUrl->clear();
+      *diagnostics = {}; diagnostics->status = 503; diagnostics->attempted = true;
+      return HTTP_ERROR;
+    }
+    if (options.finalUrl) *options.finalUrl = it == documents.end() ? url : it->second.second;
     *diagnostics = {}; diagnostics->status = status; diagnostics->attempted = true; diagnostics->authorizationWithheld = withheld;
     delivered = 0;
     for (size_t offset = 0; offset < payload.size(); offset += 37) {
@@ -96,14 +121,25 @@ struct CatalogDouble {
 struct OpdsBookBrowserActivity {
   CatalogDouble catalogClient;
   enum class BrowserState { ERROR, BROWSING };
-  static constexpr size_t OPDS_BROWSER_ENTRY_CAPACITY = MAX_OPDS_FEED_ENTRIES + 2;
+  static constexpr size_t OPDS_BROWSER_ENTRY_CAPACITY = MAX_OPDS_FEED_ENTRIES + 1;
+  static constexpr size_t MAX_LEADING_ROWS = 2;
   std::unique_ptr<OpdsEntry[]> entries;
+  std::array<OpdsEntry, MAX_LEADING_ROWS> leadingRows{};
+  size_t leadingRowCount = 0;
   size_t entryCount = 0;
-  bool uiReady = true, hasPrevPageRow = false, hasNextPageRow = false;
+  size_t rowCount() const { return leadingRowCount + entryCount; }
+  const OpdsEntry& rowEntry(size_t row) const {
+    return row < leadingRowCount ? leadingRows[row] : entries[row - leadingRowCount];
+  }
+  void addLeadingRow(std::string title, std::string href);
+  bool uiReady = true, hasPrevPageRow = false, hasNextPageRow = false, hasSyncRow = false;
   int selectorIndex = 0, topIndex = 0;
   BrowserState state = BrowserState::ERROR;
-  std::string errorMessage, searchTemplate, searchBaseUrl, currentPath;
-  std::vector<std::string> navigationHistory;
+  std::string errorMessage, searchTemplate, searchBaseUrl, currentPath, feedRootPath, feedTitle, syncFeedUrl,
+      syncFeedTitle;
+  struct HistoryEntry { std::string path, feedRoot, feedTitle; };
+  std::vector<HistoryEntry> navigationHistory;
+  std::unique_ptr<int> retryDownload;
   void showLoadingBeforeFetch() {}
   void performSearch(const std::string&);
   struct { std::string url = "http://opds.example/recent", username, password; } server;
@@ -111,6 +147,9 @@ struct OpdsBookBrowserActivity {
     std::string withPreviousPageArrow(const char* text) { return text; }
     std::string withNextPageArrow(const char* text) { return text; }
     std::string resolveLabel(const std::string& text) { return text; }
+    void update() {}
+    bool wasPressed(MappedInputManager::Button) const { return false; }
+    bool wasReleased(MappedInputManager::Button) const { return false; }
   } mappedInput;
   void requestUpdate() {}
   bool ensureEntryBuffer();
@@ -118,12 +157,14 @@ struct OpdsBookBrowserActivity {
   bool appendEntry(OpdsEntry&&);
   void fetchFeed(const std::string&);
   bool loadPublication(OpdsEntry&, const std::string&);
+  void addSyncRow(const std::string&, bool);
 };
 '''
 main = r'''
 void assertEmpty(const OpdsBookBrowserActivity& browser) {
-  assert(browser.entryCount == 0);
-  assert(!browser.uiReady && !browser.hasNextPageRow && !browser.hasPrevPageRow);
+  assert(browser.entryCount == 0 && browser.leadingRowCount == 0);
+  for (const auto& row : browser.leadingRows) assert(row.title.empty() && row.href.empty());
+  assert(!browser.uiReady && !browser.hasNextPageRow && !browser.hasPrevPageRow && !browser.hasSyncRow);
   for (size_t i = 0; i < browser.OPDS_BROWSER_ENTRY_CAPACITY; ++i) {
     const auto& entry = browser.entries[i];
     assert(entry.title.empty() && entry.author.empty() && entry.href.empty() && entry.id.empty());
@@ -164,11 +205,17 @@ int main() {
     browser.fetchFeed("");
     assert(browser.state == OpdsBookBrowserActivity::BrowserState::BROWSING);
     assert(browser.entryCount == browser.OPDS_BROWSER_ENTRY_CAPACITY);
-    assert(browser.hasNextPageRow && browser.hasPrevPageRow);
-    assert(browser.entries[1].title == "A recent book with a short title");
-    assert(browser.entries[1].description[0] == 'd');
-    assert(browser.entries[0].href == "/recent?page=0");
-    assert(browser.entries[browser.entryCount - 1].href == "/recent?page=2");
+    assert(browser.rowCount() == browser.OPDS_BROWSER_ENTRY_CAPACITY + 2);
+    assert(browser.hasNextPageRow && browser.hasPrevPageRow && browser.hasSyncRow);
+    // Row 0 syncs the catalogue the page belongs to; then previous page, books,
+    // next page. The two leading rows sit outside the parsed array.
+    assert(browser.rowEntry(0).title == STR_OPDS_SYNC_MISSING);
+    assert(browser.syncFeedUrl == "http://opds.example/recent");
+    assert(browser.rowEntry(1).href == "/recent?page=0");
+    assert(browser.rowEntry(2).title == "A recent book with a short title");
+    assert(browser.rowEntry(2).description[0] == 'd');
+    assert(&browser.rowEntry(2) == &browser.entries[0]);
+    assert(browser.rowEntry(browser.rowCount() - 1).href == "/recent?page=2");
   }
   // Parser errors abort the transport and retain their own error message.
   HttpDownloader::response = "<feed>" + book + "</invalid>" + std::string(10000, 'x');
@@ -197,11 +244,24 @@ int main() {
     HttpDownloader::status = status;
     HttpDownloader::outcome = status == 401 ? HttpDownloader::UNAUTHORIZED : HttpDownloader::HTTP_ERROR;
     HttpDownloader::response.clear();
+    HttpDownloader::requests = 0;
     browser.fetchFeed("");
     assert(browser.errorMessage == (status == 401 ? STR_FEED_UNAUTHORIZED :
                                   status == 503 ? STR_FEED_SERVER_ERROR : STR_FEED_UNREACHABLE));
+    // A rejected login is definitive; a server fault or no response is retried.
+    assert(HttpDownloader::requests == (status == 401 ? 1 : FEED_ATTEMPTS));
     assertEmpty(browser);
   }
+  // A transient failure followed by a good response shows the page.
+  HttpDownloader::status = 200;
+  HttpDownloader::outcome = HttpDownloader::OK;
+  HttpDownloader::response = "<feed>" + book + "</feed>";
+  HttpDownloader::requests = 0;
+  HttpDownloader::failFirst = 1;
+  browser.fetchFeed("");
+  assert(HttpDownloader::requests == 2);
+  assert(browser.state == OpdsBookBrowserActivity::BrowserState::BROWSING);
+  assert(browser.entryCount == 1 && browser.rowCount() == 2 && browser.hasSyncRow);
   HttpDownloader::status = 200;
   HttpDownloader::outcome = HttpDownloader::OK;
   HttpDownloader::response = full;
@@ -210,15 +270,33 @@ int main() {
   assert(XmlTestHeap::live == 0);
   HttpDownloader::response = R"({"navigation":[{"title":"JSON folder","href":"next"}],"links":[{"rel":"next","href":"page2"}]})";
   browser.fetchFeed("");
-  assert(browser.entryCount == 2 && browser.hasNextPageRow);
-  assert(browser.entries[0].title == "JSON folder");
+  assert(browser.entryCount == 2 && browser.rowCount() == 2 && browser.hasNextPageRow);
+  assert(browser.rowEntry(0).title == "JSON folder");
   HttpDownloader::response = R"({"navigation":[{"title":"Partial JSON folder","href":"next"}],)";
   browser.fetchFeed("");
   assert(browser.errorMessage == STR_PARSE_FEED_FAILED);
   assertEmpty(browser);
   HttpDownloader::response = R"({"navigation":[{"title":"JSON retry","href":"next"}]})";
   browser.fetchFeed("");
-  assert(browser.entryCount == 1 && browser.entries[0].title == "JSON retry");
+  assert(browser.rowCount() == 1 && browser.rowEntry(0).title == "JSON retry");
+  assert(!browser.hasSyncRow);
+  // A navigation-only root offers to sync its "All Books" catalogue.
+  browser.currentPath = "/opds/root.xml";
+  HttpDownloader::response =
+      "<feed><entry><title>Authors</title><link href='authors' type='application/atom+xml'/></entry>"
+      "<entry><title>All Books</title><link href='all?page=1' type='application/atom+xml'/></entry></feed>";
+  browser.fetchFeed(browser.currentPath);
+  assert(browser.hasSyncRow && browser.entryCount == 2 && browser.rowCount() == 3);
+  assert(browser.syncFeedTitle == "All Books");
+  assert(browser.syncFeedUrl == "http://opds.example/opds/all?page=1");
+  // OPDS 2 group previews are not a catalogue; the "All books" link is.
+  HttpDownloader::response =
+      R"({"navigation":[{"title":"All books","href":"/catalog/all.json"}],"groups":[{"metadata":{"title":"New"},)"
+      R"("links":[{"rel":"self","href":"/new.json"}],"publications":[{"metadata":{"title":"Preview"},)"
+      R"("links":[{"rel":"acquisition","type":"application/epub+zip","href":"/p.epub"}]}]}]})";
+  browser.fetchFeed(browser.currentPath);
+  assert(browser.hasSyncRow && browser.syncFeedUrl == "http://opds.example/catalog/all.json");
+  browser.currentPath.clear();
   OpdsEntry selected;
   selected.title = "Feed title";
   selected.href = "old.epub";
@@ -238,7 +316,7 @@ int main() {
   browser.searchTemplate = "search{?query,title,author}";
   browser.performSearch("a & café");
   assert(HttpDownloader::requestedUrl == "http://opds.example/catalog/fiction/search?query=a%20%26%20caf%C3%A9");
-  assert(browser.navigationHistory.back() == "/catalog/fiction/index.json?page=1");
+  assert(browser.navigationHistory.back().path == "/catalog/fiction/index.json?page=1");
   browser.searchBaseUrl.clear();
   browser.currentPath = "/catalog/fiction/index.json?page=1";
   browser.searchTemplate = "{?query}";
@@ -268,7 +346,7 @@ int main() {
   HttpDownloader::response = "<feed>" + book + "<link rel='search' type='application/opensearchdescription+xml' href='http://opds.example/insecure'/></feed>";
   browser.fetchFeed("https://opds.example/catalog/index.xml");
   assert(HttpDownloader::urls.size() == callsBefore + 1 && browser.searchTemplate.empty());
-  std::puts("OPDS linked OpenSearch, Atom/JSON cleanup, retry, pagination, parser OOM, publication fetch and HTTP errors passed");
+  std::puts("OPDS linked OpenSearch, Atom/JSON cleanup, retry, pagination, sync row, parser OOM, publication fetch and HTTP errors passed");
 }
 '''
 
@@ -276,12 +354,15 @@ with tempfile.TemporaryDirectory(prefix="crossink-opds-recovery-") as temp:
     temp = Path(temp)
     harness = temp / "recovery.cpp"
     harness.write_text(prefix + "\n".join(function(signature) for signature in (
+        "bool isAllBooksEntry(",
+        "void OpdsBookBrowserActivity::addSyncRow(",
         "void OpdsBookBrowserActivity::fetchFeed(",
         "void OpdsBookBrowserActivity::performSearch(",
         "bool OpdsBookBrowserActivity::loadPublication(",
         "bool OpdsBookBrowserActivity::ensureEntryBuffer(",
         "void OpdsBookBrowserActivity::clearEntries(",
         "bool OpdsBookBrowserActivity::appendEntry(",
+        "void OpdsBookBrowserActivity::addLeadingRow(",
     )) + main)
     flags = ["-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-g",
              "-DXML_CONTEXT_BYTES=0", "-DXML_GE=0"]
