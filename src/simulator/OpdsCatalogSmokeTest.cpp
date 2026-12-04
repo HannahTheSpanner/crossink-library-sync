@@ -147,7 +147,7 @@ struct OpdsCatalogSmokeTest {
       }
       case 1: {
         require(activityManager.isCurrentActivity(editor), "folder editor did not open");
-        require(!editor->editServer.useServerFilename, "server saved with the filename toggle off must open with it off");
+        require(!editor->editServer.useServerFilename, "filename toggle saved off must open off");
         editor->selectedIndex = 4;
         editor->handleSelection();
         require(editor->editServer.filenameFormat == OpdsFilenameFormat::TITLE_AUTHOR, "filename choice missing");
