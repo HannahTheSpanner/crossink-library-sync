@@ -31,17 +31,27 @@ target_compile_definitions(PiccoFirmwareBoardTagTest PRIVATE FREEINK_DEVICE_PICC
 target_link_libraries(PiccoFirmwareBoardTagTest PRIVATE crosspoint_test_common GTest::gtest_main)
 gtest_discover_tests(PiccoFirmwareBoardTagTest TEST_PREFIX "Picco.")
 
-foreach(board_variant IN ITEMS METALIO_EINK4 EEGO_A4)
-  set(target ${board_variant}FirmwareBoardTagTest)
-  add_executable(${target}
-    FirmwareBoardTagTest.cpp
-    ${REPO_ROOT}/src/network/FirmwareBoardTag.cpp
-  )
-  target_include_directories(${target} PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/stubs
-    ${REPO_ROOT}/src/network
-  )
-  target_compile_definitions(${target} PRIVATE FREEINK_DEVICE_${board_variant}=1)
-  target_link_libraries(${target} PRIVATE crosspoint_test_common GTest::gtest_main)
-  gtest_discover_tests(${target} TEST_PREFIX "${board_variant}.")
-endforeach()
+add_executable(EegoA4FirmwareBoardTagTest
+  FirmwareBoardTagTest.cpp
+  ${REPO_ROOT}/src/network/FirmwareBoardTag.cpp
+)
+target_include_directories(EegoA4FirmwareBoardTagTest PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}/stubs
+  ${REPO_ROOT}/src/network
+)
+target_compile_definitions(EegoA4FirmwareBoardTagTest PRIVATE FREEINK_DEVICE_EEGO_A4=1)
+target_link_libraries(EegoA4FirmwareBoardTagTest PRIVATE crosspoint_test_common GTest::gtest_main)
+gtest_discover_tests(EegoA4FirmwareBoardTagTest TEST_PREFIX "EegoA4.")
+
+# Fork: the Metalio E-Ink 4 build this fork adds.
+add_executable(MetalioEInk4FirmwareBoardTagTest
+  FirmwareBoardTagTest.cpp
+  ${REPO_ROOT}/src/network/FirmwareBoardTag.cpp
+)
+target_include_directories(MetalioEInk4FirmwareBoardTagTest PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}/stubs
+  ${REPO_ROOT}/src/network
+)
+target_compile_definitions(MetalioEInk4FirmwareBoardTagTest PRIVATE FREEINK_DEVICE_METALIO_EINK4=1)
+target_link_libraries(MetalioEInk4FirmwareBoardTagTest PRIVATE crosspoint_test_common GTest::gtest_main)
+gtest_discover_tests(MetalioEInk4FirmwareBoardTagTest TEST_PREFIX "MetalioEInk4.")

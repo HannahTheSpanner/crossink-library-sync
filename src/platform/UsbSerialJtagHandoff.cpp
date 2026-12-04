@@ -4,7 +4,6 @@
 #include <sdkconfig.h>
 #endif
 
-// Every USB Drive-capable board is an ESP32-S3 whose logs ride USB Serial/JTAG.
 #if defined(ARDUINO_ARCH_ESP32) && CONFIG_IDF_TARGET_ESP32S3 && FREEINK_CAP_USB_MSC
 
 #include <Arduino.h>

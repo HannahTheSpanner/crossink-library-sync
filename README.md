@@ -2,7 +2,7 @@
 
 This is my personal fork of [CrossInk](https://github.com/uxjulia/crossink), my preferred of the popular forks of [CrossPoint Reader](https://github.com/crosspoint-reader/crosspoint-reader), the open firmware for Xteink e-readers.
 
-It is CrossInk v2.0.0 with one feature added, bulk syncing of an OPDS library, plus the fixes that feature needed on the X3 and X4, and one extra reader font, EB Garamond. It builds for every device CrossInk supports: the Xteink X3, X4, X4 Classic and X4 Pro, the Seeed reTerminal Sticky and the BOOX Picco, plus two readers that CrossPoint supports and CrossInk does not yet: the Metalio E-Ink 4 and the EEGO Reader A4. Everything else is the work of the CrossPoint team and uxjulia, and behaves exactly as it does upstream: the reader itself, the other fonts, themes, reading stats, controls and so on. See [Credits and support](#credits-and-support) for links to both projects.
+It is CrossInk v2.0.0 with one feature added, bulk syncing of an OPDS library, plus the fixes that feature needed on the X3 and X4, one extra reader font, EB Garamond, and a few upstream fixes taken early. It builds for every device CrossInk supports: the Xteink X3, X4, X4 Classic and X4 Pro, the Seeed reTerminal Sticky, the BOOX Picco and the EEGO Reader A4, plus one reader that CrossPoint supports and CrossInk does not yet: the Metalio E-Ink 4. Everything else is the work of the CrossPoint team and uxjulia, and behaves exactly as it does upstream: the reader itself, the other fonts, themes, reading stats, controls and so on. See [Credits and support](#credits-and-support) for links to both projects.
 
 > **A note on credit.** I take no credit for the work in this fork. Claude, Anthropic’s AI model, wrote the code, chased down the bugs and wrote these docs. My role was project management in the loosest possible sense: describing what I wanted, plugging in a USB cable, pasting serial logs, and announcing “it still doesn’t work” with the confidence of someone who could not have fixed it herself.
 >
@@ -54,14 +54,14 @@ The full user guide is in [Syncing missing books](./docs/user-guide.md#syncing-m
 - The X4 Classic and X4 Pro have PSRAM, so they never hit this.
 
 **Fix.**
-- **Ask for small records.** The reader asks the server for 2 KB records using the TLS max_fragment_length extension (RFC 6066). If the server agrees, no large buffer is ever needed.
+- **Ask for small records.** The reader asks the server for 2 KB records using the TLS max_fragment_length extension (RFC 6066). If the server agrees, no large buffer is ever needed. CrossInk v2.0.0 makes this request itself; earlier versions of this fork had to switch it on.
 - **Reserve a buffer for servers that refuse.** Many servers ignore the request. For those, the OPDS browser sets aside one 16.7 KB block as soon as it opens, before WiFi starts and while a block that size is still free.
   - wolfSSL's allocator is routed through hooks, so its receive buffer borrows that block instead of asking the heap for one.
   - If the server accepts small records, the block is handed straight back.
   - Boards with PSRAM skip all of this.
   - CrossInk v2.0.0 added its own fix for downloads: once a book's request is sent, the connection allocates one full-record receive buffer and keeps it for the whole transfer. On the X3 and X4 that allocation now takes the block set aside at the start, which is still free when the heap no longer has one that large. Catalogue pages, which v2.0.0 does not cover, use the block the same way.
 - **Patch wolfSSL at build time.** `scripts/patch_wolfssl.py` modifies wolfSSL's input-buffer code during the build, so the receive buffer can use the reserved block.
-  - It also reports whether the server accepted small records.
+  - It also reports whether the server accepted small records, which is how the reserved block is handed back.
   - It composes with v2.0.0's own wolfSSL patches, including on a dependency cache patched by an older build of this fork.
   - The firmware build fails if the patch didn't apply, so a build can't ship without the fix.
 - **Tests.** Host tests cover the reserve (`test/tls_record_reserve`).
@@ -94,19 +94,34 @@ The full user guide is in [Syncing missing books](./docs/user-guide.md#syncing-m
 
 [EB Garamond](https://github.com/octaviopardo/EBGaramond12) by Georg Duffner and Octavio Pardo, a classic old-style serif, is added as a reader font. It is released under the SIL Open Font License 1.1, which is included next to the font files.
 
-- **X4 Classic, X4 Pro, Sticky, Picco, Metalio E-Ink 4 and EEGO Reader A4:** built in, next to Lexend Deca and Bitter, as a scalable font from 8 to 22 pt. Choose it in **Settings > Reader > Font Options > Font Family** or the reader's font menu.
+- **X4 Classic, X4 Pro, Sticky, Picco, EEGO Reader A4 and Metalio E-Ink 4:** built in, next to Lexend Deca and Bitter, as a scalable font from 8 to 22 pt. Choose it in **Settings > Reader > Font Options > Font Family** or the reader's font menu.
 - **X3 and X4:** not built in. These readers have no scalable fonts, and EB Garamond's pre-rendered sizes do not fit in their firmware partition next to CrossInk v2.0.0. Each release instead includes `EB-Garamond-SD-font.zip`: unzip it and copy the `EB Garamond` folder to `/.fonts/` on the SD card. It then appears in the font list like any SD font, in sizes from 8 to 20 pt.
 
 Regular and italic text use EB Garamond's Medium weight, which holds up better on e-ink than the thinner Regular (Bitter's built-in copy does the same). Both copies cover Latin, Greek and Cyrillic.
 
-### 6. Metalio E-Ink 4 and EEGO Reader A4
+### 6. Metalio E-Ink 4, and a full image for the EEGO Reader A4
 
-CrossPoint builds for these two ESP32-S3 readers; CrossInk does not. The hardware support (board profile, display, touch, battery, power) lives in the FreeInk SDK that CrossInk already pins, so this fork adds the build environments and the small amount of app-side behaviour CrossPoint has for them:
+CrossPoint builds for the Metalio E-Ink 4, an ESP32-S3 reader; CrossInk does not. The hardware support (board profile, display, touch, battery, power) lives in the FreeInk SDK that CrossInk already pins, so this fork adds the build environment and the small amount of app-side behaviour the board needs:
 
-- **Metalio:** page buttons behind an I2C expander (polled, as they raise no GPIO interrupt), Picco-style touch gestures, power-off instead of deep sleep (the board cannot sleep with its modem powered), and the panel's full clearing waveform for sleep images.
-- **EEGO A4:** the bezel allowances measured by the SDK as the Screen Calibration default, the frontlight turned off and the touch controller parked before deep sleep, and USB Drive over the SPI SD card.
+- page buttons behind an I2C expander, which are polled because they raise no GPIO interrupt
+- power-off instead of deep sleep, because the board cannot sleep with its modem powered
+- the panel's full clearing waveform for sleep images
 
-Both get a `-full.bin` image in each release for a first install with esptool, since no browser installer lists them. The SDK marks both boards' hardware validation as incomplete, and this fork has not been run on either device, so treat them as test builds. See [docs/metalio-eink4.md](./docs/metalio-eink4.md) and [docs/eego-a4.md](./docs/eego-a4.md).
+Touch gestures follow CrossInk's own rule for a touchscreen reader with no Home key, as on the Sticky. The SDK marks the board's hardware validation as incomplete, and this fork has not been run on a Metalio, so treat it as a test build. See [docs/metalio-eink4.md](./docs/metalio-eink4.md).
+
+The EEGO Reader A4 used to be in this section. CrossInk v2.0.0 builds for it itself, so this fork dropped its own port and uses CrossInk's `eego_a4` build. The one A4 addition left is a `-full.bin` image (bootloader, partition table and application in one file) for a first install with esptool, which the Metalio gets too. An A4 running an earlier build of this fork needs that image once, because the board name inside the firmware changed; see [docs/eego-a4.md](./docs/eego-a4.md).
+
+### 7. Fixes taken early from CrossInk and CrossPoint
+
+Three fixes that CrossInk v2.0.0 does not have. Each is the upstream change itself, not a rewrite, and each stops being a difference from CrossInk once the release underneath includes it.
+
+- **A crash when connecting right after joining Wi-Fi.** Signing in to a sync server straight after Wi-Fi came up could restart the reader with `sys_untimeout ... Required to lock TCPIP core functionality!`. Arduino clears the network stack's DNS cache from whichever task makes the first lookup after connecting. If the clock sync was still looking up its time server, that lookup was cancelled from the wrong thread, which the network stack treats as fatal. The build now patches Arduino so the cache is cleared inside the network thread. From CrossInk's development branch (`b329b1c9`, which adapts CrossPoint #4562). It replaces a narrower fix this fork had prepared for the same crash.
+- **Plugin downloads from servers that ignore `Range`.** A plugin download that resumes asks for the rest of the file. A server that ignores that and sends the whole file used to fail the download; the reader now starts the file again and takes the full response. From CrossInk's development branch (`fdd5c859`, part of CrossPoint #4576).
+- **Brackets in mixed right-to-left and left-to-right text.** On a line that mixes the two directions, the wrong brackets could be mirrored. Mirroring now happens before the line is reordered, as the Unicode bidirectional algorithm specifies. From CrossPoint #4295.
+
+### Reading a crash report
+
+After a crash the reader writes `crash_report.txt` to the SD card root with a raw backtrace. To turn it into function names and line numbers, create a branch named `debug/<anything>` from the **released tag** the device was running, put the environment and the addresses in `.github/symbolize/request.txt`, and push. The `Symbolize crash` workflow rebuilds that commit and prints the symbolised trace in its run summary. (Or run the workflow by hand from the Actions tab with the environment and addresses as inputs.) The summary also prints the rebuilt ELF's SHA-256. It need not match the report's "Firmware ELF SHA256" line, because the rebuild is a separate build; judge the result by whether the trace is coherent, each function plausibly calling the next. Frames inside Espressif's prebuilt libraries (lwIP, Wi-Fi) have no symbols and show as the nearest fork function, so read those from the "Panic reason" line instead.
 
 ## Credit: Library Sync for KOReader
 
@@ -142,20 +157,20 @@ KOReader devices have hundreds of megabytes of RAM, so the plugin can hold a who
 | Xteink X4 Pro | `firmware-x4-pro.bin` |
 | Seeed reTerminal Sticky | `firmware-sticky.bin` |
 | BOOX Picco | `firmware-picco.bin` |
+| EEGO Reader A4 | `firmware-eego_a4.bin` (`-full.bin` for a first install) |
 | Metalio E-Ink 4 | `firmware-metalio-eink4.bin` (`-full.bin` for a first install) |
-| EEGO Reader A4 | `firmware-eego-a4.bin` (`-full.bin` for a first install) |
 
-Download from [Releases](https://github.com/HannahTheSpanner/crossink-library-sync/releases). To install on an Xteink or the Sticky, copy the file to the SD card, then on the device open **Settings > System > SD Card Firmware Update** and select it. USB flashing is covered in [docs/installation.md](./docs/installation.md).
+Download from [Releases](https://github.com/HannahTheSpanner/crossink-library-sync/releases). To install on an Xteink, the Sticky, or an EEGO Reader A4 that already runs CrossInk v2.0.0 or later, copy the file to the SD card, then on the device open **Settings > System > SD Card Firmware Update** and select it. USB flashing is covered in [docs/installation.md](./docs/installation.md).
 
 The BOOX Picco is different: `firmware-picco.bin` is an image for its `app` slot only, and it must be installed with a USB installer that explicitly supports the Picco, without erasing the device, so its recovery software stays intact. SD-card and Wi-Fi updates are not available on the Picco. See [docs/picco.md](./docs/picco.md).
 
-The Metalio E-Ink 4 and EEGO Reader A4 have no browser installer: write the `-full.bin` image with esptool for a first install (`esptool --chip esp32s3 --port <port> write-flash 0x0 firmware-<device>-full.bin`), after which SD-card updates work. See [docs/metalio-eink4.md](./docs/metalio-eink4.md) and [docs/eego-a4.md](./docs/eego-a4.md).
+For a first install on a Metalio E-Ink 4, or on an EEGO Reader A4 that is not running CrossInk yet, write the `-full.bin` image with esptool (`esptool --chip esp32s3 --port <port> write-flash 0x0 firmware-<device>-full.bin`), after which SD-card updates work. An A4 running `v2.0.0-library-sync.1` or `.2` of this fork also needs the full image once. See [docs/metalio-eink4.md](./docs/metalio-eink4.md) and [docs/eego-a4.md](./docs/eego-a4.md).
 
 Installing an official CrossInk update over the air replaces this fork with upstream CrossInk.
 
 ## Building
 
-GitHub Actions builds all seven firmware files on every push, and runs the OPDS, TLS and download host tests. To build locally, use PlatformIO as described in CrossInk's [Getting Started](./docs/development/getting-started.md) guide:
+GitHub Actions builds all seven firmware files on every push, and runs the OPDS, TLS, download and board tag host tests. To build locally, use PlatformIO as described in CrossInk's [Getting Started](./docs/development/getting-started.md) guide:
 
 ```sh
 git submodule update --init --recursive
@@ -164,21 +179,22 @@ pio run -e x4-classic   # X4 Classic
 pio run -e x4-pro       # X4 Pro
 pio run -e sticky       # reTerminal Sticky
 pio run -e picco        # BOOX Picco
+pio run -e eego_a4        # EEGO Reader A4 (also writes firmware-eego_a4-full.bin)
 pio run -e metalio-eink4  # Metalio E-Ink 4 (also writes firmware-metalio-eink4-full.bin)
-pio run -e eego-a4        # EEGO Reader A4 (also writes firmware-eego-a4-full.bin)
 ```
 
 Host tests for this fork's changes:
 
 ```sh
 cmake -S test -B build-tests
-cmake --build build-tests --target OpdsParserTest OpdsParserMemoryTest OpdsLibraryMatchTest OpdsSyncQueueTest TlsRecordReserveTest HttpDownloaderTest HttpDownloaderDevicePathTest
-ctest --test-dir build-tests -R "Opds|TlsRecordReserve|HttpDownloader"
+cmake --build build-tests --target OpdsParserTest OpdsParserMemoryTest OpdsLibraryMatchTest OpdsSyncQueueTest OpdsServerStoreTest \
+  TlsRecordReserveTest HttpDownloaderTest HttpDownloaderDevicePathTest MetalioEInk4FirmwareBoardTagTest MiniBidiArabicTest
+ctest --test-dir build-tests -R "Opds|TlsRecordReserve|HttpDownloader|^MetalioEInk4\.|^MixedDirection\."
 ```
 
 ## Credits and support
 
-This fork stands on two firmware projects, and the credit for nearly all of it belongs to them equally. My changes are the sync feature and the OPDS fixes described above.
+This fork stands on two firmware projects, and the credit for nearly all of it belongs to them equally. My changes are the sync feature, the OPDS fixes and the device and font additions described above.
 
 **CrossPoint Reader** is the open-source firmware for Xteink e-readers that CrossInk is a fork of. Credit goes to [Dave Allie](https://github.com/daveallie), who created it, and the CrossPoint team and community of contributors who build it.
 - GitHub: [crosspoint-reader/crosspoint-reader](https://github.com/crosspoint-reader/crosspoint-reader)

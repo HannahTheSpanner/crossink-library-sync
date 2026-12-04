@@ -23,10 +23,13 @@ read the serial log if something does not come up.
 
 - Volume up and down turn pages; BOOT is Confirm; the power button sleeps and
   wakes. The volume buttons sit behind an I2C expander, so the firmware polls
-  them (every 20 ms while you are pressing buttons, every 100 ms after a few quiet seconds) rather than waking on a GPIO edge.
-- Touch follows the Picco: swipe up from the bottom edge to open the menu
-  (which carries Home), and while reading swipe up anywhere for the Reader
-  Menu. There is no Home key.
+  them (every 20 ms while you are pressing buttons, every 100 ms after a few
+  quiet seconds) rather than waking on a GPIO edge.
+- Touch works as it does on the Sticky, CrossInk's other touchscreen reader
+  without a Home key. While reading, swipe up for the Reader Menu and swipe
+  down for the reader details panel, whose header returns Home. Outside a
+  book, swipe up from the bottom edge to go Home. See
+  [Touch navigation](./touch-navigation.md) for the Home screen's swipes.
 - The speaker, microphone, vibration motor and accelerometer are not used by
   CrossInk.
 

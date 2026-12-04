@@ -7,8 +7,9 @@ name: Build firmware
 #   x4-pro     -> Xteink X4 Pro (X4P)
 #   sticky     -> Seeed reTerminal Sticky
 #   picco      -> BOOX Picco (app-slot image; see docs/picco.md)
+#   eego_a4    -> EEGO Reader A4 (CrossInk's own build, plus a full-flash image
+#                 for USB installs)
 #   metalio-eink4 -> Metalio E-Ink 4 (plus a full-flash image for USB installs)
-#   eego-a4    -> EEGO Reader A4 (plus a full-flash image for USB installs)
 # plus the EB Garamond SD font pack for the X3/X4, whose firmware has no room
 # for it as a built-in font.
 
@@ -33,7 +34,7 @@ permissions:
 
 jobs:
   host-tests:
-    name: Host tests (OPDS, TLS, downloads)
+    name: Host tests (OPDS, TLS, downloads, board tags)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -55,13 +56,23 @@ jobs:
           if [ -d test/tls_record_reserve ]; then targets="$targets TlsRecordReserveTest"; fi
           if [ -d test/opds_parser_memory ]; then targets="$targets OpdsParserMemoryTest"; fi
           if [ -d test/http_downloader ]; then targets="$targets HttpDownloaderTest HttpDownloaderDevicePathTest"; fi
+          # Upstream's own OPDS server store test, which "Opds" selects below.
+          if [ -d test/opds_server_store ]; then targets="$targets OpdsServerStoreTest"; fi
+          # The Metalio board tag this fork adds, and the upstream bidi fix it
+          # carries ahead of the next CrossInk release.
+          if grep -q MetalioEInk4FirmwareBoardTagTest test/firmware_board_tag/CMakeLists.txt; then
+            targets="$targets MetalioEInk4FirmwareBoardTagTest"
+          fi
+          if [ -d test/minibidi_arabic ]; then targets="$targets MiniBidiArabicTest"; fi
           cmake --build build-tests -j4 --target $targets
 
       # "Opds" also selects the OPDS feed recovery harness, which compiles the
-      # browser's real fetchFeed()/addSyncRow() against stubs. Upstream's
-      # OpdsServerStoreTest does not link at v2.0.0-rc, so it is not built.
-      - name: Run OPDS, TLS and download tests
-        run: ctest --test-dir build-tests --output-on-failure -R "Opds|TlsRecordReserve|HttpDownloader" -E "OpdsServerStore"
+      # browser's real fetchFeed()/addSyncRow() against stubs. The patterns are
+      # anchored where a looser match would pick up tests that are not built.
+      - name: Run OPDS, TLS, download and board tag tests
+        run: >-
+          ctest --test-dir build-tests --output-on-failure
+          -R "Opds|TlsRecordReserve|HttpDownloader|^MetalioEInk4\.|^MixedDirection\."
 
   firmware:
     name: Firmware (${{ matrix.device }})
@@ -85,50 +96,24 @@ jobs:
           - environment: picco
             firmware: firmware-picco
             device: BOOX Picco
+          - environment: eego_a4
+            firmware: firmware-eego_a4
+            device: EEGO Reader A4
+            full_image: true
           - environment: metalio-eink4
             firmware: firmware-metalio-eink4
             device: Metalio E-Ink 4
-            full_image: true
-          - environment: eego-a4
-            firmware: firmware-eego-a4
-            device: EEGO Reader A4
             full_image: true
     steps:
       - uses: actions/checkout@v6
         with:
           submodules: recursive
 
-      - uses: actions/setup-python@v6
+      # CrossInk's own setup action: the pinned pioarduino core, installed into
+      # the platform's penv so both build passes use it, and the package cache.
+      - uses: $/.github/actions/setup-platformio
         with:
-          python-version: "3.14"
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@v7
-        with:
-          version: "latest"
-          enable-cache: true
-
-      - name: Cache PlatformIO packages
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.platformio/packages
-            ~/.platformio/platforms
-          key: ${{ runner.os }}-platformio-py3.14-core6.1.19-${{ matrix.environment }}-${{ hashFiles('platformio.ini') }}
-
-      - name: Install PlatformIO Core
-        run: uv pip install --system -U https://github.com/pioarduino/platformio-core/archive/refs/tags/v6.1.19.zip
-
-      # Same as upstream's release workflow: custom_sdkconfig runs a nested
-      # `pio run` from ~/.platformio/penv, which must use the same core.
-      # See https://github.com/pioarduino/platform-espressif32/issues/529
-      - name: Pin pioarduino core inside the platform penv
-        shell: bash
-        run: |
-          set -euo pipefail
-          pio pkg install -e "${{ matrix.environment }}"
-          uv pip install --python ~/.platformio/penv/bin/python "pioarduino==6.1.19"
-          ~/.platformio/penv/bin/pio --version
+          cache-scope: ${{ matrix.environment }}
 
       - name: Build ${{ matrix.environment }}
         shell: bash
@@ -206,14 +191,43 @@ jobs:
           merge-multiple: true
           path: dist
 
-      # Only attaches the images. Notes come from the release itself (written
-      # when it is published in the web UI; .github/release-body.md is the
-      # template) or, for a tag pushed with git, from GitHub's generated notes.
-      # Passing a body here would overwrite notes written in the UI, because
-      # publishing there also fires a tag push.
+      # Release notes can live in the repository, so a release is one step
+      # (create the tag) and the notes are reviewed with the change they
+      # describe. See .github/release-notes/README.md.
+      - uses: actions/checkout@v6
+        with:
+          path: repo
+          sparse-checkout: .github/release-notes
+
+      # .github/release-notes/<tag>.md, when the tagged commit has it, is the
+      # text of the release. A first line of "<!-- prerelease -->" also marks
+      # the release as a pre-release.
+      - name: Find the notes for this tag
+        id: notes
+        run: |
+          notes="repo/.github/release-notes/${GITHUB_REF_NAME}.md"
+          if [ -f "$notes" ]; then
+            echo "path=$notes" >> "$GITHUB_OUTPUT"
+            if head -n 1 "$notes" | grep -q '<!-- *prerelease *-->'; then
+              echo "prerelease=true" >> "$GITHUB_OUTPUT"
+            fi
+            echo "Using $notes"
+          else
+            echo "No notes file for ${GITHUB_REF_NAME}"
+          fi
+
+      # Attaches the images. Without a notes file nothing else is passed: the
+      # notes are whatever was written when the release was published in the
+      # web UI (.github/release-body.md is the template) or, for a tag pushed
+      # with git, GitHub's generated notes. A body is passed only from a notes
+      # file, because it overwrites notes written in the UI (publishing there
+      # also fires a tag push). An empty prerelease input leaves the release's
+      # own setting alone.
       - uses: softprops/action-gh-release@v3
         with:
           files: |
             dist/*.bin
             dist/*.zip
-          generate_release_notes: ${{ github.event_name != 'release' }}
+          body_path: ${{ steps.notes.outputs.path }}
+          prerelease: ${{ steps.notes.outputs.prerelease }}
+          generate_release_notes: ${{ github.event_name != 'release' && steps.notes.outputs.path == '' }}

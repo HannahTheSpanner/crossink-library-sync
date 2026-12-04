@@ -28,6 +28,7 @@ class OpdsFeedParser final : public Print {
   size_t getNavigationEntriesSeen() const { return xml ? xml->getNavigationEntriesSeen() : 0; }
   // An OPDS 2 page whose publications sit inside groups (previews of other feeds).
   bool hasGroupedPublications() const { return json && json->grouped(); }
+  const std::string& getSearchDescriptionUrl() const;
   const std::string& getSearchTemplate() const;
   const std::string& getNextPageUrl() const;
   const std::string& getPrevPageUrl() const;

@@ -10,11 +10,16 @@
 #include <wolfssl/wolfcrypt/memory.h>
 #include <wolfssl/wolfcrypt/settings.h>
 
-// scripts/patch_wolfssl.py must have run: it defines these for the wolfSSL
-// build and patches its input buffer. Fail the build rather than ship firmware
-// that silently lacks the fix.
-#if !defined(FREEINK_TLS_RECORD_RESERVE) || !defined(HAVE_MAX_FRAGMENT)
+// scripts/patch_wolfssl.py must have run: it defines FREEINK_TLS_RECORD_RESERVE
+// for the wolfSSL build and patches its input buffer. HAVE_MAX_FRAGMENT comes
+// from platformio.ini (CrossInk asks for 2 KB records itself since v2.0.0) and
+// compiles the max_fragment_length parser the report patch hooks into. Fail the
+// build rather than ship firmware that silently lacks either.
+#if !defined(FREEINK_TLS_RECORD_RESERVE)
 #error "wolfSSL was not patched by scripts/patch_wolfssl.py (TLS record reserve)"
+#endif
+#if !defined(HAVE_MAX_FRAGMENT)
+#error "HAVE_MAX_FRAGMENT is missing from platformio.ini (the TLS record reserve needs the max_fragment_length report)"
 #endif
 extern "C" const int FreeInkTlsRecordReservePatched;
 #endif

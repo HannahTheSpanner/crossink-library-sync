@@ -1,7 +1,7 @@
 #include "OpdsBookBrowserActivity.h"
 
 #include <Arduino.h>
-#include <DownloadFileSwap.h>
+#include <FilePublication.h>
 #include <FreeInkUIIcon.h>
 #include <FsHelpers.h>
 #include <GfxRenderer.h>
@@ -13,6 +13,7 @@
 #include <OpdsFeedParser.h>
 #include <OpdsLibraryMatch.h>
 #include <OpdsSearchTemplate.h>
+#include <OpenSearchDescParser.h>
 #include <WiFi.h>
 #include <ZipFile.h>
 
@@ -38,6 +39,7 @@
 #include "components/icons/listIcons.h"
 #include "fontIds.h"
 #include "network/HttpDownloader.h"
+#include "network/HttpRedirectPolicy.h"
 #include "network/RetryBackoff.h"
 #include "network/TlsRecordReserve.h"
 #include "util/BookCacheUtils.h"
@@ -129,6 +131,7 @@ void OpdsBookBrowserActivity::onEnter() {
   retryDownload.reset();
   navigationHistory.clear();
   searchTemplate = "";
+  searchBaseUrl.clear();
   currentPath = "";
   feedRootPath = "";
   feedTitle = server.name.empty() ? tr(STR_OPDS_BROWSER) : server.name;
@@ -162,6 +165,7 @@ void OpdsBookBrowserActivity::onEnter() {
 }
 
 void OpdsBookBrowserActivity::onExit() {
+  catalogClient.reset();
   library::invalidateLibraryIndex();
   Activity::onExit();
   clearEntries();
@@ -747,6 +751,8 @@ void OpdsBookBrowserActivity::fetchFeed(const std::string& path) {
   // and a cleared entry array.
   std::optional<OpdsFeedParser> attemptParser;
   HttpRequestDiagnostics diagnostics;
+  HttpDownloader::Session requestSession;
+  std::string finalFeedUrl;
   auto result = HttpDownloader::OK;
   for (int attempt = 1;; ++attempt) {
     attemptParser.emplace(entries.get(), MAX_OPDS_FEED_ENTRIES);
@@ -757,9 +763,13 @@ void OpdsBookBrowserActivity::fetchFeed(const std::string& path) {
       HttpDownloader::DownloadOptions downloadOptions;
       downloadOptions.transport = HttpDownloader::Transport::WOLFSSL;
       downloadOptions.authorizationOrigin = authorizationOrigin;
-      result = HttpDownloader::streamUrl(
+      // A failed request drops the session and clears the final URL, so each
+      // retry starts on a fresh connection.
+      downloadOptions.session = &requestSession;
+      downloadOptions.finalUrl = &finalFeedUrl;
+      result = catalogClient.get(
           url, [&attemptFeed](const uint8_t* data, const size_t len) { return attemptFeed.write(data, len) == len; },
-          nullptr, server.username, server.password, std::move(downloadOptions), &diagnostics);
+          server.username, server.password, std::move(downloadOptions), &diagnostics);
     }
     if (result == HttpDownloader::OK || !attemptFeed || attempt >= FEED_ATTEMPTS ||
         !HttpDownloader::isRetryable(result, diagnostics.status)) {
@@ -826,6 +836,44 @@ void OpdsBookBrowserActivity::fetchFeed(const std::string& path) {
   }
 
   searchTemplate = parser.getSearchTemplate();
+  const std::string& feedBase = finalFeedUrl.empty() ? url : finalFeedUrl;
+  searchBaseUrl = feedBase;
+  if (searchTemplate.empty() && !parser.getSearchDescriptionUrl().empty()) {
+    const auto descriptionUrl = UrlUtils::resolveReference(feedBase, parser.getSearchDescriptionUrl());
+    HttpRedirectPolicy::Url feedOrigin, descriptionOrigin;
+    // Linked discovery cannot downgrade an HTTPS catalog. Credentials remain
+    // scoped to the configured origin, even for a legitimate external descriptor.
+    if (HttpRedirectPolicy::parseUrl(feedBase, feedOrigin) &&
+        HttpRedirectPolicy::parseUrl(descriptionUrl, descriptionOrigin) &&
+        HttpRedirectPolicy::isAllowedRedirect(feedOrigin, descriptionOrigin)) {
+      OpenSearchDescParser description;
+      HttpDownloader::DownloadOptions options;
+      options.transport = HttpDownloader::Transport::WOLFSSL;
+      options.authorizationOrigin = authorizationOrigin;
+      options.session = &requestSession;
+      options.maxBytes = 16 * 1024;
+      std::string finalDescriptionUrl;
+      options.finalUrl = &finalDescriptionUrl;
+      const auto fetched = catalogClient.get(
+          descriptionUrl,
+          [&description](const uint8_t* bytes, size_t size) { return description.write(bytes, size) == size; },
+          server.username, server.password, options);
+      description.flush();
+      if (fetched == HttpDownloader::OK && !description.error() && !description.getTemplate().empty()) {
+        const std::string& descriptionBase = finalDescriptionUrl.empty() ? descriptionUrl : finalDescriptionUrl;
+        const auto resolved =
+            UrlUtils::resolveReference(descriptionBase, expandOpdsSearchTemplate(description.getTemplate(), ""));
+        HttpRedirectPolicy::Url target;
+        if (HttpRedirectPolicy::parseUrl(resolved, target) &&
+            HttpRedirectPolicy::isAllowedRedirect(feedOrigin, target)) {
+          searchTemplate = description.getTemplate();
+          searchBaseUrl = descriptionBase;
+        }
+      } else
+        LOG_ERR("OPDS", "Linked search description unavailable");
+    }
+  }
+  requestSession.reset();
   const auto& nextUrl = parser.getNextPageUrl();
   const auto& prevUrl = parser.getPrevPageUrl();
   entryCount = parser.getEntryCount();
@@ -1003,7 +1051,7 @@ bool OpdsBookBrowserActivity::loadPublication(OpdsEntry& book, const std::string
   const std::string authorizationOrigin = UrlUtils::ensureProtocol(server.url);
   options.authorizationOrigin = authorizationOrigin;
   size_t received = 0;
-  const auto result = HttpDownloader::streamUrl(
+  const auto result = catalogClient.get(
       url,
       [&](const uint8_t* data, size_t length) {
         // A metadata document is small; do not accept an unbounded mistaken download.
@@ -1011,7 +1059,7 @@ bool OpdsBookBrowserActivity::loadPublication(OpdsEntry& book, const std::string
         received += length;
         return parser->write(data, length) == length;
       },
-      nullptr, server.username, server.password, std::move(options));
+      server.username, server.password, std::move(options));
   parser->flush();
   if (result != HttpDownloader::OK || parser->error() || parser->getEntryCount() != 1) {
     LOG_ERR("OPDS", "Failed to load publication details");
@@ -1101,7 +1149,7 @@ void OpdsBookBrowserActivity::requestDownload(const OpdsEntry& selectedBook) {
     return;
   }
   // Recover an interrupted replacement before deciding whether the book exists.
-  if (!DownloadFileSwap::recover(request.filename)) {
+  if (!FilePublication::recover()) {
     state = BrowserState::ERROR;
     errorMessage = tr(STR_DOWNLOAD_FAILED);
     requestUpdate();
@@ -1344,7 +1392,8 @@ void OpdsBookBrowserActivity::performSearch(const std::string& query) {
   }
 
   const std::string expanded = expandOpdsSearchTemplate(searchTemplate, opdsPercentEncode(query));
-  const std::string feedUrl = UrlUtils::buildUrl(UrlUtils::ensureProtocol(server.url), currentPath);
+  const std::string feedUrl =
+      searchBaseUrl.empty() ? UrlUtils::buildUrl(UrlUtils::ensureProtocol(server.url), currentPath) : searchBaseUrl;
   const std::string url = UrlUtils::resolveReference(feedUrl, expanded);
 
   navigationHistory.push_back(HistoryEntry{currentPath, feedRootPath, feedTitle});

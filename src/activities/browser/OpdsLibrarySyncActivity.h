@@ -15,6 +15,7 @@
 #include "OpdsServerStore.h"
 #include "activities/Activity.h"
 #include "activities/ScreenTransitionRefresh.h"
+#include "network/OpdsCatalogClient.h"
 
 namespace library {
 class LibraryIndexFile;
@@ -74,6 +75,10 @@ class OpdsLibrarySyncActivity final : public Activity {
   std::string feedUrl;
   std::string feedTitle;
   std::string authorizationOrigin;
+  // Sign-in state for this sync's catalogue requests, negotiated as the
+  // browser does: the login is sent once the server asks for it, then with
+  // every later page. Book downloads pass the login to HttpDownloader directly.
+  OpdsCatalogClient catalogClient;
   // The server's effective download folder, normalised ("" or "/" is the SD root).
   std::string downloadFolder;
 

@@ -1,7 +1,7 @@
 #include "OpdsLibrarySyncActivity.h"
 
 #include <Arduino.h>
-#include <DownloadFileSwap.h>
+#include <FilePublication.h>
 #include <GfxRenderer.h>
 #include <I18n.h>
 #include <LibraryBuilder.h>
@@ -535,15 +535,24 @@ void OpdsLibrarySyncActivity::fetchNextPage() {
     diagnostics = HttpRequestDiagnostics{};
     result = HttpDownloader::OK;
 #else
-    HttpDownloader::DownloadOptions options;
-    options.transport = HttpDownloader::Transport::WOLFSSL;
-    options.authorizationOrigin = authorizationOrigin;
-    options.shouldCancel = [this] { return pollCancel(); };
-    result = HttpDownloader::streamUrl(
-        pageUrl,
-        // Rejecting the chunk stops the transfer as soon as the page is unusable.
-        [&parser](const uint8_t* data, const size_t len) { return parser.write(data, len) == len; }, nullptr,
-        server.username, server.password, std::move(options), &diagnostics);
+    {
+      // As the browser's fetchFeed() does: the catalogue client sends the
+      // login only once the server asks for Basic authentication, and the
+      // scoped session lets that second request reuse the connection where
+      // the heap allows (it falls back to one connection per request on
+      // X3/X4). The session ends here, before the page is processed.
+      HttpDownloader::Session requestSession;
+      HttpDownloader::DownloadOptions options;
+      options.transport = HttpDownloader::Transport::WOLFSSL;
+      options.authorizationOrigin = authorizationOrigin;
+      options.shouldCancel = [this] { return pollCancel(); };
+      options.session = &requestSession;
+      result = catalogClient.get(
+          pageUrl,
+          // Rejecting the chunk stops the transfer as soon as the page is unusable.
+          [&parser](const uint8_t* data, const size_t len) { return parser.write(data, len) == len; }, server.username,
+          server.password, std::move(options), &diagnostics);
+    }
 #endif
     if (result == HttpDownloader::OK) parser.flush();
 
@@ -668,14 +677,14 @@ bool OpdsLibrarySyncActivity::resolvePublication(std::string& url) {
     options.authorizationOrigin = authorizationOrigin;
     options.shouldCancel = [this] { return pollCancel(); };
     size_t received = 0;
-    const auto result = HttpDownloader::streamUrl(
+    const auto result = catalogClient.get(
         url,
         [&parser, &received](const uint8_t* data, const size_t length) {
           if (length > MAX_PUBLICATION_BYTES - received) return false;
           received += length;
           return parser->write(data, length) == length;
         },
-        nullptr, server.username, server.password, std::move(options));
+        server.username, server.password, std::move(options));
     if (result == HttpDownloader::ABORTED) return false;
     parser->flush();
     if (result != HttpDownloader::OK || parser->error() || parser->getEntryCount() != 1 || detail->href.empty() ||
@@ -713,7 +722,10 @@ void OpdsLibrarySyncActivity::downloadNext() {
   // With Use Server Filename the final name is known only from the response;
   // the downloader then checks that name (FILE_EXISTS) before writing.
   if (!server.useServerFilename) {
-    if (!DownloadFileSwap::recover(path)) {
+    // Recover an interrupted replacement before deciding whether the book
+    // exists, as the browser's requestDownload() does.
+    if (!FilePublication::recover()) {
+      LOG_ERR(LOG_TAG, "Could not recover an interrupted transfer");
       ++failed;
       return;
     }

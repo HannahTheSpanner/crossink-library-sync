@@ -11,8 +11,9 @@ nav_order: 2
 - Xteink X4 Classic and X4 Pro
 - Seeed Studio Sticky
 - BOOX Picco (see [BOOX Picco](./picco.md))
-- Metalio E-Ink 4 and EEGO Reader A4 (USB install only; see
-  [Metalio E-Ink 4](./metalio-eink4.md) and [EEGO Reader A4](./eego-a4.md))
+- EEGO Reader A4 (first install over USB; see [EEGO Reader A4](./eego-a4.md))
+- Metalio E-Ink 4 (first install over USB; see
+  [Metalio E-Ink 4](./metalio-eink4.md))
 
 Don't have a device yet? Get one directly from [Xteink](https://go.sjv.io/X4RGBb) or [Seeed Studio](https://www.seeedstudio.com/reTerminal-Sticky-p-6861.html?sensecap_affiliate=1Nxo3Gw&referring_service=link).
 
