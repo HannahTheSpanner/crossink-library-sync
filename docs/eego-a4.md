@@ -1,0 +1,46 @@
+---
+title: EEGO Reader A4
+nav_order: 17
+---
+
+# EEGO Reader A4
+
+Since v2.0.0, CrossInk builds for the EEGO Reader A4 (sold as the EEGOREAD A4)
+itself, and from `v2.0.0-library-sync.3` this fork uses that build in place of
+its own earlier port. Everything about the reader's hardware, controls and
+checks is in CrossInk's guide:
+[EEGO A4 Hardware and Validation](./development/eego-a4-hardware.md).
+
+What this fork adds on the A4 is the same as on every other reader: Sync
+missing books, the OPDS fixes and the EB Garamond font. It also publishes one
+extra file, described below. This fork's A4 build has not been run on an A4.
+
+## Installing
+
+CrossInk publishes only an application image for the A4. Each release of this
+fork also carries `firmware-eego_a4-full.bin`, which holds the bootloader,
+partition table and application in one file.
+
+**From the stock firmware.** Back up the stock firmware first with
+`esptool read-flash` if you may want it back, then write the full image over
+the USB-C port with [esptool](https://docs.espressif.com/projects/esptool/):
+
+```sh
+esptool --chip esp32s3 --port <port> --baud 921600 write-flash 0x0 firmware-eego_a4-full.bin
+```
+
+**From CrossInk v2.0.0 or later.** Copy `firmware-eego_a4.bin` to the SD card
+and use **Settings > System > SD Card Firmware Update**.
+
+**From `v2.0.0-library-sync.1` or `.2` of this fork.** Those builds named the
+board `eego-a4`; CrossInk and CrossPoint name it `eego_a4`. The SD-card updater
+refuses an image made for a different board name, so the older build will not
+accept the new file. Write `firmware-eego_a4-full.bin` once with the esptool
+command above. The full image also clears what the reader keeps in its own
+flash and not on the SD card, such as the Screen Calibration allowances, so
+set those again afterwards. Books, settings and reading positions on the SD
+card are not touched.
+
+Later releases then install from the SD card. **Check for Updates** on the A4
+now finds CrossInk's own releases, and installing one replaces this fork with
+upstream CrossInk, as it does on the Xteink readers.

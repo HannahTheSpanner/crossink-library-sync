@@ -1,3 +1,81 @@
+## [v2.0.0-library-sync.3] - 2026-12-04
+
+This fork is now built on CrossInk v2.0.0 final (released 2026-11-25). The two releases before it were built on that version's first release candidate. Everything in CrossInk's v2.0.0 notes below applies.
+
+### Changed
+
+- EEGO Reader A4: the image is now CrossInk's own `eego_a4` build with this fork's changes, in place of this fork's earlier port. The files are `firmware-eego_a4.bin` and `firmware-eego_a4-full.bin` (were `firmware-eego-a4.bin` and `firmware-eego-a4-full.bin`). The board name inside the firmware changed with them, and the SD-card updater refuses an image made for a different board name, so an A4 running `v2.0.0-library-sync.1` or `.2` needs `firmware-eego_a4-full.bin` written once over USB; see `docs/eego-a4.md`. An A4 running CrossInk v2.0.0 or later installs `firmware-eego_a4.bin` from the SD card. Check for Updates on the A4 now finds CrossInk's own releases, and installing one replaces this fork, as on the Xteink readers.
+- Metalio E-Ink 4: touch gestures follow CrossInk v2.0.0's rule for a touchscreen reader with no Home key, as on the Sticky, instead of this fork's copy of the Picco's layout. While reading, swipe up for the Reader Menu and down for the reader details panel; outside a book, swipe up from the bottom edge to go Home.
+- Sync missing books and the OPDS Browser's retries were re-fitted to CrossInk v2.0.0 final, which rebuilt how the browser fetches and saves. Catalog pages go through its catalog client, so the login is sent only after the server asks for it, and books are staged and published the way the browser's own downloads are. What a sync does is unchanged.
+
+### Fixed
+
+- Signing in to a sync server (or any other connection made right after Wi-Fi came up) could restart the reader with `sys_untimeout ... Required to lock TCPIP core functionality!`. Arduino cleared the network stack's DNS cache from the calling task on the first lookup after connecting, which cancelled the clock sync's pending lookup from the wrong thread. The build now patches Arduino to clear the cache inside the network thread. Seen on the X4 Pro; taken from CrossInk's development branch (CrossPoint #4562).
+- Plugin downloads no longer fail when a server ignores a `Range` request and sends the whole file: the download starts the file again and takes the full response. Taken from CrossInk's development branch (part of CrossPoint #4576).
+- The right brackets are mirrored on lines that mix right-to-left and left-to-right text (CrossPoint #4295).
+
+### Internal
+
+- The reader's request for 2 KB TLS records is CrossInk's own setting from v2.0.0 on. This fork keeps the record buffer set aside for servers that refuse, and the report that hands the buffer back when a server agrees.
+- A `Symbolize crash` workflow turns a `crash_report.txt` backtrace into function names and line numbers (see the README).
+- Release notes come from `.github/release-notes/<tag>.md`, so a release is made by creating its tag.
+- The build workflow uses CrossInk's own PlatformIO setup action, and its host tests now include CrossInk's OPDS server store test, the Metalio board tag test and the bidi test for the bracket fix.
+- `docs/fork-maintenance.md` records the fork's base, what it carries and what the next update has to check.
+
+## [v2.0.0-library-sync.2] - 2026-11-06
+
+Refinements from a review of the fork's own code. No new features.
+
+### Changed
+
+- OPDS transfers on the X3 and X4 re-reserve the TLS record buffer before every catalogue page and book download. A server that accepts small records hands the buffer back, and a later transfer may go to a host that does not (a redirect to a file server); the reserve is now taken again whenever the heap still allows it.
+- Retrying a failed catalogue page or download no longer blocks the reader during the pause: Back or Cancel ends it at once. In the OPDS Browser, Back during a page retry gives up on that page.
+- "Entries without an EPUB" in a sync's summary no longer counts links to other catalogues on a mixed root page, only books that could not be downloaded (PDF-only, purchase or LCP).
+- The sync's counts refresh at once when a queued book turns out to be on the card already.
+- Metalio E-Ink 4: the page buttons behind the I2C expander are polled every 20 ms while buttons are in use and every 100 ms after a few quiet seconds, instead of every 20 ms all the time.
+
+### Internal
+
+- The OPDS Browser keeps its "Sync missing books" and previous-page rows beside the parsed entries instead of moving every parsed entry down to make room.
+- OPDS parsers reset their working entry in place instead of building a temporary with the 257-byte description on the stack inside a parser callback.
+- The library sync's SD-card queue and per-server ledger moved into `OpdsSyncQueue`, with a host test (`test/opds_sync_queue`) covering the record format, page commits, damaged records and ledger compaction.
+
+## [v2.0.0-library-sync.1] - 2026-11-05
+
+This fork is now based on CrossInk v2.0.0 (its release candidate of 2026-11-04). Everything in CrossInk's v2.0.0 notes below applies, including OPDS 2 catalogs, per-server download folders, Use Server Filename, book description previews, and the OPDS Browser's move into File Transfer.
+
+### Added
+
+- Firmware for the Seeed reTerminal Sticky and the BOOX Picco, alongside the Xteink X3/X4, X4 Classic and X4 Pro.
+- Firmware for the Metalio E-Ink 4 and the EEGO Reader A4, two readers CrossPoint supports and CrossInk does not: build environments, board tags, Metalio power-off sleep and polled expander buttons, EEGO bezel allowances and touch/frontlight sleep handling, and USB Drive over the A4's SPI card. Each release carries a `-full.bin` image for a first install with esptool. The FreeInk SDK marks both boards' hardware validation as incomplete and this fork has not been run on either, so they are test builds.
+- Sync missing books works with OPDS 2 (JSON) catalogs as well as OPDS 1 (Atom). OPDS 2 books that link to a publication page rather than the EPUB are resolved before downloading, as the browser does; books that must be bought or need LCP are counted and skipped. On an OPDS 2 page whose books are only previews of its groups, the sync row offers the page's "All Books" catalog instead of the previews.
+- EB Garamond reader font (SIL Open Font License 1.1). On the X4 Classic, X4 Pro, Sticky and Picco it is a third built-in font family next to Lexend Deca and Bitter, scalable from 8 to 22 pt. It does not fit in the X3/X4 firmware, so releases include it as an SD card font (`EB-Garamond-SD-font.zip`, 8 to 20 pt) for those readers.
+
+### Changed
+
+- Sync missing books saves each book exactly where and as the OPDS Browser would: in the server's own Download Folder (or the shared default), and with the server's file name when Use Server Filename is on. A server-named file that is already on the card counts as already present and is never replaced.
+- Sync missing books resolves relative catalog links (such as a next page of `?page=2`) the same way the browser now does.
+- A catalog page that cannot be read during a sync reports the browser's clearer reasons: login rejected, credentials withheld after a redirect, server error, or server unreachable.
+- Sync downloads keep one full-record TLS buffer for each book, as browser downloads do in v2.0.0. On the X3 and X4 it uses the buffer set aside when the OPDS Browser opens.
+- OPDS catalog pages are parsed in CrossInk's 1 KB slices again (this fork used 512 bytes). v2.0.0's parser settings already keep 1 KB slices within expat's 2 KB buffer, and `test/opds_parser_memory` now checks that with the device's settings.
+
+## [v1.6.1-library-sync.4] - 2026-10-17
+
+CrossInk v1.6.1 with OPDS library sync.
+
+### Added
+
+- Sync missing books from an OPDS catalog: the OPDS browser can check a whole catalog (or the server's "All Books" catalog) against the books on the device and download every EPUB that is missing, ported from KOReader's Library Sync plugin. Books already on the device are recognized by file name, Library metadata, or an earlier sync, and nothing is replaced or deleted.
+
+### Fixed
+
+- OPDS book lists and book downloads over HTTPS no longer fail with "Failed to fetch feed" or "Download failed" on the X3 and X4. Servers send HTTPS data in records of up to 16 KB, and the reader ran out of contiguous memory to hold one once WiFi was running. The reader now asks servers for 2 KB records, and on boards without PSRAM it sets aside one record-sized buffer when the OPDS browser opens, returning it if the server accepts small records.
+- Retry after a failed OPDS download retries that download instead of reloading the catalog page, and Back returns to the book list.
+- OPDS catalog pages and downloads retry brief connection failures automatically, and OPDS errors show the server's HTTP status (for example "HTTP 401" for a rejected login).
+- Sync missing books no longer runs out of memory on the X3 and X4. It failed with "Failed to fetch feed" on the first catalog page, or stopped at "Page 0" when started from a book list. The browser now frees the page it was showing while the sync runs (and reloads it afterwards), the catalog parser no longer needs a 4 KB block partway through a page, and a page that runs out of memory is retried and reported as "Memory error".
+- Sync missing books no longer stalls before each book on large FAT32 cards (most noticeable on the X4 Pro). Every download counted the card's free space, which reads the whole allocation table, and did so after the server had started sending the book; on a 32 GB card that held each download up and could make the server drop the connection. Free space is now counted before the request, and a sync counts it once and keeps a running estimate.
+- OPDS downloads refresh their progress at most every 10 seconds instead of every 5%. Each refresh held the download up for about half a second, which on the X4 Pro added about 12 seconds to every book.
+
 ## [v2.0.0] - 2026-11-24
 
 ### Added
