@@ -55,7 +55,9 @@ esptool --chip esp32s3 --port <port> --baud 921600 write-flash 0x0 firmware-meta
 Hold BOOT while connecting the cable if the port does not appear. The full
 image carries the bootloader, partition table and application, so it also
 replaces whatever firmware was on the device; back that up first with
-`esptool read-flash` if you may want it back.
+`esptool read-flash` if you may want it back. It is for esptool only: SD Card
+Firmware Update takes the plain `firmware-metalio-eink4.bin` and rejects the
+full image.
 
 Once CrossInk is running, later releases install like any other board: copy
 `firmware-metalio-eink4.bin` to the SD card and use **Settings > System > SD

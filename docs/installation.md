@@ -11,7 +11,8 @@ nav_order: 2
 - Xteink X4 Classic and X4 Pro
 - Seeed Studio Sticky
 - BOOX Picco (see [BOOX Picco](./picco.md))
-- EEGO Reader A4 (first install over USB; see [EEGO Reader A4](./eego-a4.md))
+- EEGO Reader A4 (from the SD card if it already runs CrossInk, otherwise
+  over USB; see [EEGO Reader A4](./eego-a4.md))
 - Metalio E-Ink 4 (first install over USB; see
   [Metalio E-Ink 4](./metalio-eink4.md))
 

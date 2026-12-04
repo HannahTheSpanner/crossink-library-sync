@@ -9,8 +9,8 @@ CrossInk with **OPDS library sync**: download every book in an OPDS catalog that
 | Xteink X4 Pro | `firmware-x4-pro.bin` |
 | Seeed reTerminal Sticky | `firmware-sticky.bin` |
 | BOOX Picco | `firmware-picco.bin` |
-| EEGO Reader A4 | `firmware-eego_a4.bin`, or `firmware-eego_a4-full.bin` for a first install |
-| Metalio E-Ink 4 | `firmware-metalio-eink4.bin`, or `firmware-metalio-eink4-full.bin` for a first install |
+| EEGO Reader A4 | `firmware-eego_a4.bin`. `firmware-eego_a4-full.bin` only for a reader not running CrossInk yet, with esptool |
+| Metalio E-Ink 4 | `firmware-metalio-eink4.bin`. `firmware-metalio-eink4-full.bin` only for a reader not running CrossInk yet, with esptool |
 
 `EB-Garamond-SD-font.zip` is the EB Garamond reader font for the X3 and X4, which have no room for it built in. Unzip it and copy the `EB Garamond` folder to `/.fonts/` on the SD card. The other devices already have it built in.
 
@@ -29,7 +29,9 @@ USB flashing with `esptool` is described in [docs/installation.md](https://githu
 
 **EEGO Reader A4 and Metalio E-Ink 4**
 
-For a first install, write the `-full.bin` image over USB with esptool: `esptool --chip esp32s3 --port <port> write-flash 0x0 firmware-<device>-full.bin`. It replaces the bootloader and partition table too, so back up the stock firmware first if you may want it back. After that, SD Card Firmware Update works with the plain `.bin`.
+On a reader that is not running CrossInk yet, write the `-full.bin` image over USB with esptool: `esptool --chip esp32s3 --port <port> write-flash 0x0 firmware-<device>-full.bin`. It replaces the bootloader and partition table too, so back up the stock firmware first if you may want it back. After that, SD Card Firmware Update works with the plain `.bin`.
+
+The `-full.bin` files are whole-flash images for esptool only. SD Card Firmware Update and installers that take an application file reject them, because the file starts with the bootloader and its header declares a much smaller size than the file.
 
 - **EEGO Reader A4:** this is CrossInk's own `eego_a4` build with this fork's changes, so an A4 already running CrossInk v2.0.0 or later can take `firmware-eego_a4.bin` from the SD card. An A4 running `v2.0.0-library-sync.1` or `.2` of this fork cannot, because those builds used a different board name: write the full image once. See [docs/eego-a4.md](https://github.com/HannahTheSpanner/crossink-library-sync/blob/main/docs/eego-a4.md).
 - **Metalio E-Ink 4:** its board support comes from the FreeInk SDK, which marks it as not yet validated on hardware, and this fork has not been run on one. See [docs/metalio-eink4.md](https://github.com/HannahTheSpanner/crossink-library-sync/blob/main/docs/metalio-eink4.md).
