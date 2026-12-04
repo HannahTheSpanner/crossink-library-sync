@@ -206,14 +206,43 @@ jobs:
           merge-multiple: true
           path: dist
 
-      # Only attaches the images. Notes come from the release itself (written
-      # when it is published in the web UI; .github/release-body.md is the
-      # template) or, for a tag pushed with git, from GitHub's generated notes.
-      # Passing a body here would overwrite notes written in the UI, because
-      # publishing there also fires a tag push.
+      # Release notes can live in the repository, so a release is one step
+      # (create the tag) and the notes are reviewed with the change they
+      # describe. See .github/release-notes/README.md.
+      - uses: actions/checkout@v6
+        with:
+          path: repo
+          sparse-checkout: .github/release-notes
+
+      # .github/release-notes/<tag>.md, when the tagged commit has it, is the
+      # text of the release. A first line of "<!-- prerelease -->" also marks
+      # the release as a pre-release.
+      - name: Find the notes for this tag
+        id: notes
+        run: |
+          notes="repo/.github/release-notes/${GITHUB_REF_NAME}.md"
+          if [ -f "$notes" ]; then
+            echo "path=$notes" >> "$GITHUB_OUTPUT"
+            if head -n 1 "$notes" | grep -q '<!-- *prerelease *-->'; then
+              echo "prerelease=true" >> "$GITHUB_OUTPUT"
+            fi
+            echo "Using $notes"
+          else
+            echo "No notes file for ${GITHUB_REF_NAME}"
+          fi
+
+      # Attaches the images. Without a notes file nothing else is passed: the
+      # notes are whatever was written when the release was published in the
+      # web UI (.github/release-body.md is the template) or, for a tag pushed
+      # with git, GitHub's generated notes. A body is passed only from a notes
+      # file, because it overwrites notes written in the UI (publishing there
+      # also fires a tag push). An empty prerelease input leaves the release's
+      # own setting alone.
       - uses: softprops/action-gh-release@v3
         with:
           files: |
             dist/*.bin
             dist/*.zip
-          generate_release_notes: ${{ github.event_name != 'release' }}
+          body_path: ${{ steps.notes.outputs.path }}
+          prerelease: ${{ steps.notes.outputs.prerelease }}
+          generate_release_notes: ${{ github.event_name != 'release' && steps.notes.outputs.path == '' }}
