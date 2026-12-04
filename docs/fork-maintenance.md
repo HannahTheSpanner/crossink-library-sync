@@ -14,7 +14,7 @@ Last updated: 2026-12-04
 | Base | CrossInk v2.0.0 final: upstream commit `2cdd6117` (tag `v2.0.0`, 2026-11-25), imported as `e981fee` |
 | FreeInk SDK pin | `f7fa9b6` |
 | Build platform | pioarduino platform 55.03.311 (Arduino core 3.3.11), pioarduino core 6.1.19, Arduino-wolfSSL 5.7.2 |
-| This version | `v2.0.0-library-sync.3`, the first on v2.0.0 final |
+| Latest release | `v2.0.0-library-sync.3` (`44c8966`, 2026-12-04), the first on v2.0.0 final, published as a pre-release |
 | Earlier releases | `v2.0.0-library-sync.1` and `.2` (`48a533d3`), pre-releases built on CrossInk's first v2.0.0 release candidate (`b8feaec`, imported as `49395b4d`) |
 | Device-only release | `v2.0.0-library-sync.2-picco.1`, from `feat/picco-beta2-display` (`0d581e47`); superseded, see Branches |
 | Upstream beyond the base | CrossInk `development` at `b49c55fa`; CrossPoint `2.1.0rc` at `d2270389` (both read on 2026-12-04) |
@@ -109,22 +109,33 @@ are the ones to look for in `git log e981fee..main`.
   does the same thing or is a feature for CrossInk to adopt first.
 - **Picco display branch.** Superseded, see Branches.
 
+## Decided since
+
+- **Metalio board tag** (2026-12-04). It stays `metalio-eink4` and is not
+  renamed to CrossPoint's `metalio_eink4`. If CrossInk later adds a Metalio
+  build under CrossPoint's name, adopting it will cost Metalio owners one
+  install over USB, as it did on the A4.
+- **Language and hyphenation packs** (2026-12-04). CrossInk's release builds
+  are given a download address for them at build time
+  (`CROSSINK_ASSET_BASE_URL`). This fork's builds are not given one, so packs
+  are installed from the SD card (`docs/languages.md`). Font downloads are
+  unaffected.
+
 ## Open questions
 
 - Neither the Metalio build nor this fork's EEGO A4 build has been run on
   hardware.
-- The Metalio board tag is `metalio-eink4` here and `metalio_eink4` in
-  CrossPoint. If CrossInk adds a Metalio build it will probably use
-  CrossPoint's name, and adopting it would cost Metalio owners the same
-  one-off USB install the A4 needed. Renaming now, while no one is known to
-  run the build, would avoid that.
-- Language and hyphenation packs: CrossInk's release builds are given a
-  download address for them at build time (`CROSSINK_ASSET_BASE_URL`). This
-  fork's builds are not, so packs are installed from the SD card
-  (`docs/languages.md`). Font downloads are unaffected.
 - Picco: text anti-aliasing on pages with images is now upstream's own
   implementation and has not been compared on a Picco with the one in
   `v2.0.0-library-sync.2-picco.1`.
+- Version string. The images carry CrossInk's own version (`2.0.0-<device>`,
+  and `2.0.0-dev+detached` for the X3 + X4 image of a tagged build), so the
+  "Firmware" row in Settings > System > About cannot tell this fork from
+  official CrossInk, or one release of the fork from another. Only the
+  "Build / revision" row can: it shows the commit the image was built from
+  (`44c8966` for `v2.0.0-library-sync.3`). Giving the images the fork's own
+  version would fix that, but Check for Updates compares that string with
+  CrossInk's releases, so it needs thought first.
 - Flash room for EB Garamond. The X4 Pro, EEGO A4 and Metalio images are
   within 2% of their app partition (see Flash headroom). If a later CrossInk
   release no longer fits with the font built in, the choices are fewer
@@ -172,8 +183,9 @@ the X3 + X4 one, which does not carry the font.
 ## Branches
 
 - `main`: the released line.
-- `fix/ntp-dns-race`: pull request #4, superseded (see above). Its commits
-  stay reachable as `refs/pull/4/head` after the branch is deleted.
+- `fix/ntp-dns-race`: pull request #4, closed without merging on 2026-12-04
+  (superseded, see above). Safe to delete; its commits stay reachable as
+  `refs/pull/4/head`.
 - `feat/picco-beta2-display`: the Picco-only release. Superseded by v2.0.0
   final: its SDK pin (`aad0749`) is an ancestor of the one above, the CrossInk
   display commit it ported is part of v2.0.0 final, and v2.0.0 final
