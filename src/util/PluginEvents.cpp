@@ -30,6 +30,7 @@ static uint32_t esp_random() { return std::random_device{}(); }
 #include "PluginLocations.h"
 #include "WifiCredentialStore.h"
 #include "components/UITheme.h"
+#include "network/DeviceHostname.h"
 #include "network/ProtectedPaths.h"
 
 namespace {
@@ -564,6 +565,7 @@ void deliverSleepEvents() {
     const auto credential = WIFI_STORE.findCredential(WIFI_STORE.getLastConnectedSsid());
     if (credential) {
       WiFi.mode(WIFI_STA);
+      DeviceHostname::applyStationHostname();
       WiFi.begin(credential->ssid.c_str(), credential->password.c_str());
       const uint32_t start = millis();
       while (WiFi.status() != WL_CONNECTED && millis() - start < 10000) delay(50);

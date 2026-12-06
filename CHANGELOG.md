@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Added
+
+- **Hostname** in Settings > System > Advanced (and in the web portal's settings) names the reader on your network, as KOReader allows. The router's device list shows it instead of `CrossPoint-Reader-<hardware address>`, and the web portal answers at `<hostname>.local` instead of `crosspoint.local`, which also lets two readers on one network each have their own address. Typed text is turned into a valid hostname (letters, digits and hyphens). Leave it empty for the defaults.
+
 ### Changed
 
 - The default **Device Name** now ends in a four-character tag unique to each reader, such as `CrossInk X4 7F3A`, so two readers of the same model no longer report the same name to a progress sync server (KOReader sync, BookOrbit, CrossPoint Sync) or to Nearby. The tag comes from a hash of the reader's hardware address, not the address itself. A name set in Settings > System > Device > Device Name is sent unchanged. The EEGO Reader A4's default drops "Crossink" to fit the 20-character limit (`EEGO A4 7F3A`). Addresses CrossPoint issue #2272.

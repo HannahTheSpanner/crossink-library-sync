@@ -66,6 +66,8 @@ jobs:
           if [ -d test/minibidi_arabic ]; then targets="$targets MiniBidiArabicTest"; fi
           # The per-reader tag on the default Device Name.
           if [ -d test/default_device_name ]; then targets="$targets DefaultDeviceNameTest"; fi
+          # The Hostname setting's clean-up rules.
+          if [ -d test/network_hostname ]; then targets="$targets NetworkHostnameTest"; fi
           cmake --build build-tests -j4 --target $targets
 
       # "Opds" also selects the OPDS feed recovery harness, which compiles the
@@ -74,7 +76,13 @@ jobs:
       - name: Run OPDS, TLS, download and board tag tests
         run: >-
           ctest --test-dir build-tests --output-on-failure
-          -R "Opds|TlsRecordReserve|HttpDownloader|^MetalioEInk4\.|^MixedDirection\.|^DefaultDeviceName\."
+          -R "Opds|TlsRecordReserve|HttpDownloader|^MetalioEInk4\.|^MixedDirection\.|^DefaultDeviceName\.|^NetworkHostname\."
+
+      # Upstream's Wi-Fi start-up harness is not registered with CTest. It
+      # compiles the real connection setup, which now applies the Hostname
+      # setting, against a fake radio.
+      - name: Run Wi-Fi start-up harness
+        run: python3 test/scripts/test_wifi_startup.py
 
   firmware:
     name: Firmware (${{ matrix.device }})

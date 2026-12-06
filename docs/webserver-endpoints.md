@@ -8,8 +8,9 @@ available while CrossInk is in File Transfer or Calibre Wireless mode.
 - UDP discovery listener: port 8134
 - WebDAV: port 80, handled by the same HTTP server
 
-Examples use `crosspoint.local`. If mDNS does not resolve on your network, use
-the IP address shown on the device screen.
+Examples use `crosspoint.local`. If a Hostname is set in Settings > System >
+Advanced, use `<hostname>.local` instead. If mDNS does not resolve on your
+network, use the IP address shown on the device screen.
 
 ## HTTP Pages
 

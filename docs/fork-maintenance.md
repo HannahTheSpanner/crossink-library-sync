@@ -95,6 +95,17 @@ are the ones to look for in `git log e981fee..main`.
     sends the Device Name setting as the KOSync `device` field; only its
     default was shared by every reader of a model (CrossPoint issue #2272).
     Drop it if upstream gives the default a per-reader part of its own.
+12. **`feat: set the reader's network hostname`.** The `networkHostname`
+    setting (System > Advanced, with a setter that stores the cleaned-up
+    form), `src/util/NetworkHostname.h` (the clean-up rules, host tested in
+    `test/network_hostname`), and `src/network/DeviceHostname.*`, which now
+    owns upstream's `CrossPoint-Reader-<MAC>` DHCP default and the
+    `crosspoint` mDNS default. Callers: `WifiSelectionActivity`,
+    `PluginEvents` (its background connect never set a hostname), the web
+    server and Calibre activities. Upstream tests adjusted:
+    `BASE_SETTINGS_CAPACITY` +1, the smoke test's Advanced menu size, and
+    `test/scripts/test_wifi_startup.py`, which now compiles the real
+    `applyStationHostname()` (the fork's workflow runs it).
 
 ## Decided in the v2.0.0 final port
 

@@ -11,12 +11,20 @@ start = source.index("void WifiSelectionActivity::attemptConnection()")
 end = source.index("\n}", start) + 2
 method = source[start:end]
 
+# The hostname step lives in DeviceHostname; run the real function too.
+hostname_source = (ROOT / "src/network/DeviceHostname.cpp").read_text()
+h_start = hostname_source.index("void applyStationHostname()")
+h_end = hostname_source.index("\n}", h_start) + 2
+hostname_method = "namespace DeviceHostname {\n" + hostname_source[h_start:h_end] + "\n}  // namespace DeviceHostname\n"
+
 harness = r'''
 #include <cassert>
 #include <cstdio>
 #include <cstdint>
 #include <string>
 #include <vector>
+
+#include "util/NetworkHostname.h"
 
 template <typename... Args> void log(const char*, Args...) {}
 #define LOG_INF(...) log(__VA_ARGS__)
@@ -70,6 +78,8 @@ struct {
     return WL_DISCONNECTED;
   }
 } WiFi;
+
+struct { char networkHostname[NetworkHostname::kMaxLength + 1] = ""; } SETTINGS;
 
 int esp_read_mac(uint8_t* mac, int type) {
   assert(type == ESP_MAC_WIFI_STA && !WiFi.running);
@@ -140,18 +150,29 @@ int main() {
   WifiSelectionActivity macFailure;
   macFailure.attemptConnection();
   assert(WiFi.hostname.empty() && WiFi.ssid == macFailure.selectedSSID);
+
+  // A Hostname setting replaces the MAC-based name, cleaned up to a valid one,
+  // and still lands before begin() while the radio is stopped.
+  macReadOk = true;
+  std::snprintf(SETTINGS.networkHostname, sizeof(SETTINGS.networkHostname), "%s", "Hannah's X4 Pro");
+  calls.clear();
+  WifiSelectionActivity custom;
+  custom.attemptConnection();
+  assert((calls == std::vector<std::string>{"persistent", "station", "reset", "delay", "scan", "sort", "hostname",
+                                           "begin"}));
+  assert(WiFi.hostname == "Hannahs-X4-Pro");
 }
 '''
 
 with tempfile.TemporaryDirectory(prefix="crossink-wifi-startup-") as tmp:
     root = Path(tmp)
     test_source = root / "test.cpp"
-    test_source.write_text(harness + method + cases)
+    test_source.write_text(harness + hostname_method + method + cases)
     executable = root / "test"
     subprocess.run([
-        "c++", "-std=c++20", "-Wall", "-Wextra", "-Werror",
+        "c++", "-std=c++20", "-Wall", "-Wextra", "-Werror", f"-I{ROOT / 'src'}",
         "-fsanitize=address,undefined", str(test_source), "-o", str(executable),
     ], check=True)
     subprocess.run([str(executable)], check=True)
 
-print("PASS: upstream reset ordering, stopped-radio hostname, raw credentials, open/manual/auto and failure paths")
+print("PASS: upstream reset ordering, stopped-radio hostname, Hostname setting, raw credentials, open/manual/auto and failure paths")
