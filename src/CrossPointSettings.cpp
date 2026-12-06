@@ -12,6 +12,9 @@
 #include <ScalableBuiltins.h>
 #include <Serialization.h>
 #include <WifiTransmitPower.h>
+#ifndef SIMULATOR
+#include <esp_mac.h>
+#endif
 
 #include <algorithm>
 #include <cstring>
@@ -24,6 +27,7 @@
 #include "QuickActions.h"
 #include "SettingsList.h"
 #include "fontIds.h"
+#include "util/DefaultDeviceName.h"
 #include "util/FrontlightSchedule.h"
 #include "util/PluginLocations.h"
 #include "util/ReaderStatusBarJson.h"
@@ -264,9 +268,8 @@ uint8_t migrateTiltDirectionValue(const uint8_t direction) {
   return direction;
 }
 
-}  // namespace
-
-const char* CrossPointSettings::getDefaultDeviceName() {
+// Model name only; getDefaultDeviceName() adds the per-reader tag.
+const char* modelDeviceName() {
 #if (defined(FREEINK_DEVICE_X4CLASSIC) && FREEINK_DEVICE_X4CLASSIC) || defined(SIMULATOR_DEVICE_X4_CLASSIC)
   return "X4 Classic";
 #elif defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
@@ -277,6 +280,34 @@ const char* CrossPointSettings::getDefaultDeviceName() {
   if (gpio.deviceIsX3()) return "CrossInk X3";
   if (gpio.deviceIsX4()) return "CrossInk X4";
   return "CrossInk";
+}
+
+}  // namespace
+
+const char* CrossPointSettings::getDefaultDeviceName() {
+#ifdef SIMULATOR
+  return modelDeviceName();
+#else
+  // Built once, on first use after boot: the board is known by then and the
+  // factory MAC never changes. A function-local static is initialised once
+  // even when the render task and the main loop ask at the same time.
+  struct Name {
+    char text[MAX_DEVICE_NAME_LENGTH + 1];
+  };
+  static const Name name = [] {
+    Name built{};
+    const char* model = modelDeviceName();
+    uint8_t mac[6]{};
+    if (esp_efuse_mac_get_default(mac) != ESP_OK) {
+      LOG_ERR("CPS", "Factory MAC unreadable; default device name has no tag");
+      snprintf(built.text, sizeof(built.text), "%s", model);
+      return built;
+    }
+    DefaultDeviceName::format(model, DefaultDeviceName::tagFromMac(mac), built.text, MAX_DEVICE_NAME_LENGTH);
+    return built;
+  }();
+  return name.text;
+#endif
 }
 
 const char* CrossPointSettings::getEffectiveDeviceName() const {
