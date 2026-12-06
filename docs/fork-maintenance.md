@@ -87,6 +87,14 @@ are the ones to look for in `git log e981fee..main`.
     the field is missing. Upstream's default is off, so its
     `OpdsServerStoreTest` and simulator smoke test are adjusted to set the
     toggle off explicitly. Drop it if CrossInk changes its own default.
+11. **`fix: tell readers of the same model apart by their default name`.**
+    `src/util/DefaultDeviceName.h` (tag from an FNV-1a hash of the factory
+    MAC, and the 20-character fit), `getDefaultDeviceName()` in
+    `src/CrossPointSettings.cpp` (upstream's model names moved unchanged into
+    `modelDeviceName()`), and `test/default_device_name`. CrossInk already
+    sends the Device Name setting as the KOSync `device` field; only its
+    default was shared by every reader of a model (CrossPoint issue #2272).
+    Drop it if upstream gives the default a per-reader part of its own.
 
 ## Decided in the v2.0.0 final port
 

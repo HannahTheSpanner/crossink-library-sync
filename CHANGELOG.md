@@ -2,6 +2,8 @@
 
 ### Changed
 
+- The default **Device Name** now ends in a four-character tag unique to each reader, such as `CrossInk X4 7F3A`, so two readers of the same model no longer report the same name to a progress sync server (KOReader sync, BookOrbit, CrossPoint Sync) or to Nearby. The tag comes from a hash of the reader's hardware address, not the address itself. A name set in Settings > System > Device > Device Name is sent unchanged. The EEGO Reader A4's default drops "Crossink" to fit the 20-character limit (`EEGO A4 7F3A`). Addresses CrossPoint issue #2272.
+
 - A new OPDS server starts with **Use Server Filename** on, so books are saved under the file name the server sends instead of a name the reader builds from author and title. This applies to servers added on the reader and in the web portal. Servers already saved keep their current setting, and the toggle can still be switched off per server. CrossInk's own default is off.
 
 ## [v2.0.0-library-sync.3] - 2026-12-04
