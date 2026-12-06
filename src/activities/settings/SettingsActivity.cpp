@@ -1834,6 +1834,9 @@ std::string SettingsActivity::settingValueText(const SettingInfo& setting) {
   }
   if (setting.type == SettingType::STRING) {
     if (setting.nameId == StrId::STR_DEVICE_NAME) return SETTINGS.getEffectiveDeviceName();
+    if (setting.nameId == StrId::STR_NETWORK_HOSTNAME && SETTINGS.networkHostname[0] == '\0') {
+      return tr(STR_DEFAULT_VALUE);
+    }
     if (setting.stringGetter) return setting.stringGetter();
     if (setting.stringMaxLen > 0) return reinterpret_cast<const char*>(&SETTINGS) + setting.stringOffset;
   }

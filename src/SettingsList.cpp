@@ -2,6 +2,7 @@
 
 #include "sync/DocumentMatching.h"
 #include "util/ImageDisplayMode.h"
+#include "util/NetworkHostname.h"
 
 // Stream one descriptor at a time for persistence. No process-lifetime catalog,
 // and saving settings never needs a full temporary UI list.
@@ -308,6 +309,17 @@ void forEachBaseSetting(SettingVisitor visitor, void* context) {
                                                   std::end(WifiTransmitPower::TRANSMIT_POWER_LEVELS))));
   add(SettingInfo::String(StrId::STR_DEVICE_NAME, SETTINGS.deviceName, sizeof(SETTINGS.deviceName), "deviceName",
                           StrId::STR_CAT_SYSTEM));
+  {
+    // Typed text is stored as a valid hostname, on the reader and from the web
+    // portal alike; clearing it returns to the defaults.
+    SettingInfo hostname =
+        SettingInfo::String(StrId::STR_NETWORK_HOSTNAME, SETTINGS.networkHostname, sizeof(SETTINGS.networkHostname),
+                            "networkHostname", StrId::STR_CAT_SYSTEM);
+    hostname.stringSetter = [](const std::string& value) {
+      NetworkHostname::sanitise(value.c_str(), SETTINGS.networkHostname, sizeof(SETTINGS.networkHostname));
+    };
+    add(std::move(hostname));
+  }
   add(SettingInfo::Value(
       StrId::STR_TIME_TO_SLEEP, &CrossPointSettings::sleepTimeoutMinutes,
       {CrossPointSettings::MIN_SLEEP_TIMEOUT_MINUTES, CrossPointSettings::MAX_SLEEP_TIMEOUT_MINUTES, 1},

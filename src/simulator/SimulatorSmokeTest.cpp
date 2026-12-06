@@ -4710,9 +4710,16 @@ class SimulatorSmokeTest {
     SETTINGS.toJson(saved);
     const auto all = getSettingsList();
     const auto advanced = buildSystemAdvancedSettingsList(all);
-    if (advanced.size() != 1 || advanced[0].valuePtr != &CrossPointSettings::wifiTransmitPower ||
+    if (advanced.size() != 2 || advanced[0].valuePtr != &CrossPointSettings::wifiTransmitPower ||
         advanced[0].enumRawValues != std::vector<uint8_t>({0, 60, 34, 20, 8}))
       fail("Wi-Fi power menu does not expose the supported driver limits");
+    // The fork's Hostname setting follows, and stores typed text as a valid hostname.
+    if (advanced[1].nameId != StrId::STR_NETWORK_HOSTNAME || !advanced[1].stringSetter)
+      fail("Hostname setting missing from the Advanced menu");
+    advanced[1].stringSetter("Hannah's X4 Pro");
+    if (std::strcmp(SETTINGS.networkHostname, "Hannahs-X4-Pro") != 0) fail("Hostname was not cleaned up");
+    advanced[1].stringSetter("");
+    if (SETTINGS.networkHostname[0] != '\0') fail("Clearing the hostname did not restore the default");
 
     for (const uint8_t power : WifiTransmitPower::TRANSMIT_POWER_LEVELS) {
       saved["wifiTransmitPower"] = power;
