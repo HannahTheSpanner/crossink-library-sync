@@ -165,14 +165,14 @@ KOReader devices have hundreds of megabytes of RAM, so the plugin can hold a who
 | Xteink X4 Pro | `firmware-x4-pro.bin` |
 | Seeed reTerminal Sticky | `firmware-sticky.bin` |
 | BOOX Picco | `firmware-picco.bin` |
-| EEGO Reader A4 | `firmware-eego_a4.bin` (`-full.bin` for a first install) |
-| Metalio E-Ink 4 | `firmware-metalio-eink4.bin` (`-full.bin` for a first install) |
+| EEGO Reader A4 | `firmware-eego_a4.bin` (`-full.bin` only for a reader not running CrossInk yet) |
+| Metalio E-Ink 4 | `firmware-metalio-eink4.bin` (`-full.bin` only for a reader not running CrossInk yet) |
 
 Download from [Releases](https://github.com/HannahTheSpanner/crossink-library-sync/releases). To install on an Xteink, the Sticky, or an EEGO Reader A4 that already runs CrossInk v2.0.0 or later, copy the file to the SD card, then on the device open **Settings > System > SD Card Firmware Update** and select it. USB flashing is covered in [docs/installation.md](./docs/installation.md).
 
 The BOOX Picco is different: `firmware-picco.bin` is an image for its `app` slot only, and it must be installed with a USB installer that explicitly supports the Picco, without erasing the device, so its recovery software stays intact. SD-card and Wi-Fi updates are not available on the Picco. See [docs/picco.md](./docs/picco.md).
 
-For a first install on a Metalio E-Ink 4, or on an EEGO Reader A4 that is not running CrossInk yet, write the `-full.bin` image with esptool (`esptool --chip esp32s3 --port <port> write-flash 0x0 firmware-<device>-full.bin`), after which SD-card updates work. An A4 running `v2.0.0-library-sync.1` or `.2` of this fork also needs the full image once. See [docs/metalio-eink4.md](./docs/metalio-eink4.md) and [docs/eego-a4.md](./docs/eego-a4.md).
+For a first install on a Metalio E-Ink 4, or on an EEGO Reader A4 that is not running CrossInk yet, write the `-full.bin` image with esptool (`esptool --chip esp32s3 --port <port> write-flash 0x0 firmware-<device>-full.bin`), after which SD-card updates work. An A4 running `v2.0.0-library-sync.1` or `.2` of this fork also needs the full image once. The `-full.bin` files are whole-flash images for esptool only. SD Card Firmware Update and installers that take an application file reject them, because the file starts with the bootloader and its header declares a much smaller size than the file. See [docs/metalio-eink4.md](./docs/metalio-eink4.md) and [docs/eego-a4.md](./docs/eego-a4.md).
 
 Installing an official CrossInk update over the air replaces this fork with upstream CrossInk.
 

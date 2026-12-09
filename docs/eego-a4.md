@@ -17,9 +17,22 @@ extra file, described below. This fork's A4 build has not been run on an A4.
 
 ## Installing
 
-CrossInk publishes only an application image for the A4. Each release of this
-fork also carries `firmware-eego_a4-full.bin`, which holds the bootloader,
-partition table and application in one file.
+Each release of this fork has two files for the A4. Which one to use depends
+on what the reader is running now:
+
+| The A4 is running | File | How |
+| --- | --- | --- |
+| CrossInk v2.0.0 or later, official or this fork's | `firmware-eego_a4.bin` | SD Card Firmware Update |
+| The stock firmware | `firmware-eego_a4-full.bin` | esptool over USB |
+| `v2.0.0-library-sync.1` or `.2` of this fork | `firmware-eego_a4-full.bin` | esptool over USB |
+
+`firmware-eego_a4.bin` is the application on its own, which is all CrossInk
+publishes for the A4. `firmware-eego_a4-full.bin` is a whole-flash image:
+bootloader, partition table and application in one file, written at offset
+`0x0`. Only esptool, or another tool that writes a raw file at an offset, can
+install it. SD Card Firmware Update and installers that take an application
+file reject it: the file starts with the bootloader, whose header declares
+about 19 KB, so they report an invalid file or a size that does not match.
 
 **From the stock firmware.** Back up the stock firmware first with
 `esptool read-flash` if you may want it back, then write the full image over
