@@ -234,10 +234,25 @@ jobs:
       # also fires a tag push). An empty prerelease input leaves the release's
       # own setting alone.
       - uses: softprops/action-gh-release@v3
+        if: ${{ !contains(github.ref_name, '-a4.') }}
         with:
           files: |
             dist/*.bin
             dist/*.zip
           body_path: ${{ steps.notes.outputs.path }}
           prerelease: ${{ steps.notes.outputs.prerelease }}
+          generate_release_notes: ${{ github.event_name != 'release' && steps.notes.outputs.path == '' }}
+
+      # An EEGO A4 test tag (v<release>-a4.<n>) carries the A4's two images
+      # only. It is always a pre-release and never "Latest", which stays with
+      # the release for every device.
+      - uses: softprops/action-gh-release@v3
+        if: contains(github.ref_name, '-a4.')
+        with:
+          files: |
+            dist/firmware-eego_a4.bin
+            dist/firmware-eego_a4-full.bin
+          prerelease: true
+          make_latest: false
+          body_path: ${{ steps.notes.outputs.path }}
           generate_release_notes: ${{ github.event_name != 'release' && steps.notes.outputs.path == '' }}
