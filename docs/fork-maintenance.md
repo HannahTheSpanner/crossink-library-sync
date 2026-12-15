@@ -5,7 +5,7 @@ carry. The [README](../README.md) explains what the fork changes and why; this
 file is the working state behind it. Update it in the same pull request as any
 change that alters it: a new base version, a release, a branch, a decision.
 
-Last updated: 2026-12-04
+Last updated: 2026-12-15
 
 ## Where things stand
 
@@ -17,7 +17,7 @@ Last updated: 2026-12-04
 | Latest release | `v2.0.0-library-sync.3` (`44c8966`, 2026-12-04), the first on v2.0.0 final, published as a pre-release |
 | Earlier releases | `v2.0.0-library-sync.1` and `.2` (`48a533d3`), pre-releases built on CrossInk's first v2.0.0 release candidate (`b8feaec`, imported as `49395b4d`) |
 | Device-only release | `v2.0.0-library-sync.2-picco.1`, from `feat/picco-beta2-display` (`0d581e47`); superseded, see Branches |
-| Upstream beyond the base | CrossInk `development` at `b49c55fa`; CrossPoint `2.1.0rc` at `d2270389` (both read on 2026-12-04) |
+| Upstream beyond the base | CrossInk `development` at `bc78230e`, with its 2.1.0 release prepared (`c90e1fb9`, 2026-12-14) but not yet tagged; CrossPoint `2.1.0` released at `67cd59b8` (2026-12-15), FreeInk SDK pin `f588436` (all read on 2026-12-15) |
 
 ## How an update works
 
@@ -106,6 +106,16 @@ are the ones to look for in `git log e981fee..main`.
     `BASE_SETTINGS_CAPACITY` +1, the smoke test's Advanced menu size, and
     `test/scripts/test_wifi_startup.py`, which now compiles the real
     `applyStationHostname()` (the fork's workflow runs it).
+13. **`fix: note OPDS pages cut short and ignore entry search links`.** Two
+    CrossPoint 2.1.0 fixes, re-made for CrossInk's own `lib/OpdsParser`
+    because CrossPoint's live in the FreeInk SDK's parser. The Atom and JSON
+    parsers count the listable entries that did not fit
+    (`truncatedEntryTotal()`), and the OPDS Browser shows
+    `src/util/OpdsTruncationNotice.h` under the list (CrossPoint #4767, SDK
+    #272). An entry's `rel="search"` Atom link is no longer taken as the
+    feed it opens (SDK `47d644f`). Host tests in `test/opds_parser`, and the
+    feed recovery harness checks the notice. Drop each part once CrossInk's
+    parser does the same.
 
 ## Decided in the v2.0.0 final port
 
@@ -148,6 +158,36 @@ are the ones to look for in `git log e981fee..main`.
   unaffected.
 - **Server filename default** (2026-12-04). New OPDS servers start with Use
   Server Filename on (carry group 10). Existing servers are not changed.
+- **CrossPoint 2.1.0** (2026-12-15). The fork stays a CrossInk fork: the
+  next base is CrossInk's own 2.1.0, imported once uxjulia tags it, not
+  CrossPoint 2.1.0 directly. CrossInk's 2.1.0 already carries about 20 of
+  CrossPoint 2.1.0's changes. Of the rest, the two OPDS parser fixes are
+  carried (group 13) and CrossPoint's FreeInk SDK display work goes to an
+  EEGO A4 test build only (see Branches). CrossPoint's "Server filename"
+  download format (#4751) is not taken: the per-server Use Server Filename
+  toggle already does the same.
+
+## Next update: CrossInk 2.1.0
+
+Read from CrossInk `development` at `bc78230e` on 2026-12-15; check again
+against the tag.
+
+- Group 1: CrossInk 2.1.0 has the DNS patch (`scripts/patch_arduino_dns.py`)
+  and the plugin download Range restart, so both come out. The bidi bracket
+  fix (CrossPoint #4295) is still not in CrossInk and stays.
+- The SD font style filename fix (CrossPoint #4325, left out of the v2.0.0
+  final port) arrives with the base.
+- Group 3: CrossInk added its own TLS headroom for HTTPS OPDS feeds on the C3
+  (#992, `fd2d7ff9`): it reserves TLS receive buffers before reading a feed
+  and allocates the browser's entry array only once the body starts. Work out
+  how that sits with the fork's record reserve before re-applying either.
+- Groups 5 and 13: `OpdsBookBrowserActivity` changed by about 200 lines,
+  including `fetchFeed()` and the feed recovery harness. Re-fit the sync row,
+  the retries and the truncation notice to it.
+- `scripts/patch_wolfssl.py`, `platformio.ini`, `src/main.cpp`, the settings
+  files and `lib/hal` (InputWake, HalPowerManager: the Metalio's group 7) all
+  changed upstream.
+- SDK pin moves from `f7fa9b6` to CrossInk's `fe8d01f` or later.
 
 ## Open questions
 
