@@ -197,6 +197,7 @@ void OpdsParser::clear() {
   entryCount = 0;
   entriesSeen = 0;
   navigationEntriesSeen = 0;
+  omittedEntryCount = 0;
   sinkStopped = false;
   truncated = false;
   searchTemplate.clear();
@@ -300,7 +301,9 @@ void XMLCALL OpdsParser::startElement(void* userData, const XML_Char* name, cons
             self->currentEntry.type = OpdsEntryType::BOOK;
             assignBounded(self->currentEntry.href, href, MAX_HREF_CHARS);
           }
-        } else if (type && strstr(type, "application/atom+xml") != nullptr) {
+        } else if (type && strstr(type, "application/atom+xml") != nullptr && (!rel || strcmp(rel, "search") != 0)) {
+          // An entry's rel="search" link is a search endpoint, not the feed
+          // the entry opens (FreeInk SDK 47d644f).
           if (self->currentEntry.type != OpdsEntryType::BOOK) {
             self->currentEntry.type = OpdsEntryType::NAVIGATION;
             assignBounded(self->currentEntry.href, href, MAX_HREF_CHARS);
@@ -400,6 +403,7 @@ void XMLCALL OpdsParser::endElement(void* userData, const XML_Char* name) {
         self->entries[self->entryCount++] = std::move(self->currentEntry);
       } else {
         self->truncated = true;
+        ++self->omittedEntryCount;
       }
     }
     self->inEntry = false;

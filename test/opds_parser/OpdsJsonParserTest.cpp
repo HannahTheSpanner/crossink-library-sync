@@ -268,4 +268,42 @@ TEST(OpdsFeedStreamTest, AtomThroughTheFeedParserCountsEntriesSeen) {
   EXPECT_EQ(parser.getNextPageUrl(), "/p2");
   EXPECT_FALSE(parser.hasGroupedPublications());
 }
+TEST_F(OpdsJsonTest, TruncatedPagesCountWhatDidNotFit) {
+  {
+    // Entry buffer: two navigation links, room for one.
+    OpdsFeedParser parser(entries, 1);
+    ASSERT_TRUE(feed(parser, R"({"navigation":[{"title":"One","href":"one"},{"title":"Two","href":"two"}]})"));
+    EXPECT_TRUE(parser.wasTruncated());
+    EXPECT_EQ(parser.truncatedEntryTotal(), 2u);
+  }
+  {
+    // A group's "see all" row that no longer fits is counted too.
+    OpdsFeedParser parser(entries, 1);
+    ASSERT_TRUE(feed(
+        parser,
+        R"({"navigation":[{"title":"Start","href":"start"}],"groups":[{"metadata":{"title":"New"},"links":[{"rel":"self","href":"new"}]}]})"));
+    EXPECT_EQ(parser.getEntryCount(), 1u);
+    EXPECT_TRUE(parser.wasTruncated());
+    EXPECT_EQ(parser.truncatedEntryTotal(), 2u);
+  }
+  {
+    OpdsFeedParser parser(entries, 4);
+    ASSERT_TRUE(feed(parser, R"({"navigation":[{"title":"One","href":"one"}]})"));
+    EXPECT_FALSE(parser.wasTruncated());
+    EXPECT_EQ(parser.truncatedEntryTotal(), 0u);
+  }
+}
+TEST_F(OpdsJsonTest, StringBudgetDropsCountTowardsTheTotal) {
+  OpdsEntry largeEntries[50];
+  OpdsFeedParser parser(largeEntries, 50);
+  std::string json = "{\"navigation\":[";
+  for (int i = 0; i < 50; ++i) {
+    if (i) json += ',';
+    json += "{\"title\":\"" + std::string(160, 't') + "\",\"href\":\"" + std::string(768, 'u') + "\"}";
+  }
+  json += "]}";
+  ASSERT_TRUE(feed(parser, json));
+  ASSERT_LT(parser.getEntryCount(), 50u);
+  EXPECT_EQ(parser.truncatedEntryTotal(), 50u);
+}
 }  // namespace

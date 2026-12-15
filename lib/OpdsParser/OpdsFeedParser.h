@@ -21,6 +21,11 @@ class OpdsFeedParser final : public Print {
   OpdsParserError getErrorReason() const;
   size_t getEntryCount() const { return xml ? xml->getEntryCount() : json ? json->getEntryCount() : 0; }
   bool wasTruncated() const { return xml ? xml->wasTruncated() : json && json->truncated(); }
+  // Listable entries in a truncated page, kept or not; 0 when nothing was
+  // dropped (see the parsers).
+  size_t truncatedEntryTotal() const {
+    return xml ? xml->truncatedEntryTotal() : json ? json->truncatedEntryTotal() : 0;
+  }
   // Entries seen in the page, including unusable ones (see the parsers).
   size_t getEntriesSeen() const { return xml ? xml->getEntriesSeen() : json ? json->getEntriesSeen() : 0; }
   // Navigation entries among those seen. OPDS 2 counts publications only, so
