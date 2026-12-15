@@ -63,6 +63,9 @@ enum class SettingAction {
   DownloadFonts,
   TtfRendering,
   ClockSync,
+#if FREEINK_DEVICE_EEGO_A4
+  CalibrateDisplay,
+#endif
 };
 
 struct SettingInfo {

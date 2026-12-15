@@ -92,6 +92,13 @@ class HalDisplay {
   void deepSleep();
   // Caller holds RenderLock; parks the controller without changing device sleep or frontlight.
   void controllerIdle();
+#if FREEINK_DEVICE_EEGO_A4
+  // Takes three fresh VCOM_DC readings (about 30 s) and saves their median,
+  // which the panel driver uses from then on. Returns it, or 0 on failure (the
+  // previous value stays). Measuring disturbs the image: redraw afterwards.
+  // Caller holds RenderLock (CrossPoint #4813).
+  uint8_t calibrateVcom() { return einkDisplay.calibrateVcom(); }
+#endif
 
   // Access to frame buffer
   uint8_t* getFrameBuffer() const;

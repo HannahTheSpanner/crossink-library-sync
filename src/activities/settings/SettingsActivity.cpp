@@ -2,6 +2,7 @@
 
 #include <BoardConfig.h>
 #include <GfxRenderer.h>
+#include <HalDisplay.h>
 #include <HalGPIO.h>
 #include <I18n.h>
 #include <Logging.h>
@@ -1607,6 +1608,36 @@ void SettingsActivity::toggleCurrentSetting() {
       case SettingAction::BackupStats:
         startActivityForResult(std::make_unique<BackupStatsActivity>(renderer, mappedInput), resultHandler);
         break;
+#if FREEINK_DEVICE_EEGO_A4
+      case SettingAction::CalibrateDisplay:
+        // CrossPoint #4813: measure the panel's VCOM_DC three times and keep
+        // the median. The panel fades while it measures, so ask first.
+        startActivityForResult(
+            std::make_unique<ConfirmationActivity>(renderer, mappedInput, tr(STR_EEGO_A4_CALIBRATE_DISPLAY),
+                                                   tr(STR_EEGO_A4_CALIBRATE_DISPLAY_PROMPT)),
+            [this](const ActivityResult& result) {
+              if (!result.isCancelled) {
+                // Keep other renders off the panel until the measurement ends.
+                RenderLock lock(*this);
+                renderer.clearScreen();
+                GUI.drawPopup(renderer, tr(STR_EEGO_A4_CALIBRATING_DISPLAY));
+                const uint8_t median = display.calibrateVcom();
+                if (median) {
+                  LOG_INF("SET", "Display calibration saved: VCOM 0x%02X", static_cast<unsigned>(median));
+                } else {
+                  LOG_ERR("SET", "Display calibration failed; previous VCOM kept");
+                }
+                renderer.clearScreen();
+                GUI.drawPopup(renderer, median ? tr(STR_DONE) : tr(STR_ERROR_GENERAL_FAILURE));
+                delay(1500);
+                // Clear what the measurement left on the glass before Settings redraws.
+                renderer.clearScreen();
+                renderer.displayBuffer(HalDisplay::FULL_REFRESH);
+              }
+              requestUpdate();
+            });
+        break;
+#endif
       case SettingAction::ResetGlobalStats:
         startActivityForResult(
             std::make_unique<ConfirmationActivity>(renderer, mappedInput, tr(STR_RESET_ALL_TIME_STATS),
