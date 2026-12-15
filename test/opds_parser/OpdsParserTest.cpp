@@ -8,6 +8,8 @@
 #include <string>
 #include <vector>
 
+#include "util/OpdsTruncationNotice.h"
+
 namespace {
 
 constexpr char kMultiAuthorFeed[] = R"(<?xml version="1.0" encoding="UTF-8"?>
@@ -453,4 +455,78 @@ TEST(OpdsParserTest, EntryResetRestoresDefaultsAndKeepsNothing) {
 TEST(OpdsParserTest, NullSinkIsAnError) {
   OpdsParser parser(static_cast<OpdsEntrySink>(nullptr), nullptr);
   EXPECT_TRUE(parser.error());
+}
+
+TEST(OpdsParserTest, TruncatedPageCountsWhatDidNotFit) {
+  // Three more books than the buffer holds; the PDF-only entry is not listable,
+  // so it is neither kept nor counted as dropped.
+  const std::string feed = bookFeed(MAX_OPDS_FEED_ENTRIES + 3, false);
+  OpdsEntry entries[MAX_OPDS_FEED_ENTRIES];
+  OpdsParser parser(entries, MAX_OPDS_FEED_ENTRIES);
+  ASSERT_TRUE(parser.parse(feed.data(), feed.size()));
+  EXPECT_TRUE(parser.wasTruncated());
+  EXPECT_EQ(parser.getEntryCount(), MAX_OPDS_FEED_ENTRIES);
+  EXPECT_EQ(parser.truncatedEntryTotal(), MAX_OPDS_FEED_ENTRIES + 3);
+
+  // A page that fits reports no total, also after clear() on a reused parser.
+  const std::string fits = bookFeed(MAX_OPDS_FEED_ENTRIES, false);
+  ASSERT_TRUE(parser.parse(fits.data(), fits.size()));
+  EXPECT_FALSE(parser.wasTruncated());
+  EXPECT_EQ(parser.truncatedEntryTotal(), 0u);
+}
+
+TEST(OpdsParserTest, SinkModeNeverTruncates) {
+  const std::string feed = bookFeed(MAX_OPDS_FEED_ENTRIES * 2, false);
+  SinkLog log;
+  OpdsParser parser(&collectEntry, &log);
+  ASSERT_TRUE(parser.parse(feed.data(), feed.size()));
+  EXPECT_FALSE(parser.wasTruncated());
+  EXPECT_EQ(parser.truncatedEntryTotal(), 0u);
+}
+
+TEST(OpdsParserTest, EntrySearchLinkIsNotEntryNavigation) {
+  // FreeInk SDK 47d644f: an entry's rel="search" Atom link is not where the
+  // entry leads, whichever order its links come in.
+  constexpr char head[] = "<feed xmlns='http://www.w3.org/2005/Atom'><title>Catalogue</title>";
+  constexpr char search[] = "<link rel='search' type='application/atom+xml' href='/search?q={searchTerms}'/>";
+  constexpr char books[] = "<link rel='subsection' type='application/atom+xml' href='/books'/>";
+  for (const std::string& links : {std::string(search) + books, std::string(books) + search}) {
+    const std::string feed = std::string(head) + "<entry><title>Books</title>" + links + "</entry></feed>";
+    OpdsEntry entries[MAX_OPDS_FEED_ENTRIES];
+    OpdsParser parser(entries, MAX_OPDS_FEED_ENTRIES);
+    ASSERT_TRUE(parser.parse(feed.data(), feed.size()));
+    ASSERT_EQ(parser.getEntryCount(), 1u);
+    EXPECT_EQ(entries[0].type, OpdsEntryType::NAVIGATION);
+    EXPECT_EQ(entries[0].href, "/books");
+  }
+
+  // An entry whose only link is a search endpoint has nowhere to go.
+  const std::string searchOnly = std::string(head) + "<entry><title>Search</title>" + search + "</entry></feed>";
+  OpdsEntry entries[MAX_OPDS_FEED_ENTRIES];
+  OpdsParser parser(entries, MAX_OPDS_FEED_ENTRIES);
+  ASSERT_TRUE(parser.parse(searchOnly.data(), searchOnly.size()));
+  EXPECT_EQ(parser.getEntryCount(), 0u);
+
+  // The feed-level search link is still the catalogue's search template.
+  const std::string feedSearch = std::string(head) + search + "<entry><title>Books</title>" + books + "</entry></feed>";
+  ASSERT_TRUE(parser.parse(feedSearch.data(), feedSearch.size()));
+  EXPECT_EQ(parser.getSearchTemplate(), "/search?q={searchTerms}");
+  ASSERT_EQ(parser.getEntryCount(), 1u);
+  EXPECT_EQ(entries[0].href, "/books");
+}
+
+TEST(OpdsTruncationNotice, ShowsCountOrGenericNoticeAndClears) {
+  constexpr auto format = "Showing first %u of %u feed entries";
+  constexpr auto generic = "Feed reached the display limit";
+  char text[80];
+  OpdsTruncationNotice notice{true, 50, 77};
+  EXPECT_STREQ(notice.text(text, sizeof(text), format, generic), "Showing first 50 of 77 feed entries");
+  EXPECT_STREQ(notice.text(text, 8, format, generic), generic);  // translation too long for the buffer
+  notice = {true, 50, 0};
+  EXPECT_STREQ(notice.text(text, sizeof(text), format, generic), generic);
+  notice = {false, 50, 77};
+  EXPECT_EQ(notice.text(text, sizeof(text), format, generic), nullptr);
+  notice = {true, 50, 77};
+  notice.clear();
+  EXPECT_EQ(notice.text(text, sizeof(text), format, generic), nullptr);
 }

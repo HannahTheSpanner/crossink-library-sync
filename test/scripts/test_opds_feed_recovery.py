@@ -29,6 +29,7 @@ prefix = r'''
 #include <Memory.h>
 #include <XmlParserUtils.h>
 #include "util/OpdsFeedError.h"
+#include "util/OpdsTruncationNotice.h"
 #include <algorithm>
 #include <cassert>
 #include <cstdio>
@@ -41,6 +42,7 @@ prefix = r'''
 
 #define LOG_DBG(...) ((void)0)
 #define LOG_ERR(...) ((void)0)
+#define LOG_INF(...) ((void)0)
 inline void delay(unsigned long) {}
 constexpr int FEED_ATTEMPTS = 3;
 constexpr unsigned long RETRY_BACKOFF_MS = 1000;
@@ -133,6 +135,7 @@ struct OpdsBookBrowserActivity {
   }
   void addLeadingRow(std::string title, std::string href);
   bool uiReady = true, hasPrevPageRow = false, hasNextPageRow = false, hasSyncRow = false;
+  OpdsTruncationNotice truncationNotice;
   int selectorIndex = 0, topIndex = 0;
   BrowserState state = BrowserState::ERROR;
   std::string errorMessage, searchTemplate, searchBaseUrl, currentPath, feedRootPath, feedTitle, syncFeedUrl,
@@ -165,6 +168,7 @@ void assertEmpty(const OpdsBookBrowserActivity& browser) {
   assert(browser.entryCount == 0 && browser.leadingRowCount == 0);
   for (const auto& row : browser.leadingRows) assert(row.title.empty() && row.href.empty());
   assert(!browser.uiReady && !browser.hasNextPageRow && !browser.hasPrevPageRow && !browser.hasSyncRow);
+  assert(!browser.truncationNotice.truncated && browser.truncationNotice.total == 0);
   for (size_t i = 0; i < browser.OPDS_BROWSER_ENTRY_CAPACITY; ++i) {
     const auto& entry = browser.entries[i];
     assert(entry.title.empty() && entry.author.empty() && entry.href.empty() && entry.id.empty());
@@ -216,6 +220,23 @@ int main() {
     assert(browser.rowEntry(2).description[0] == 'd');
     assert(&browser.rowEntry(2) == &browser.entries[0]);
     assert(browser.rowEntry(browser.rowCount() - 1).href == "/recent?page=2");
+  }
+  // A full page is not truncated; three books past the buffer are counted, and
+  // a failed fetch afterwards clears the notice with the rows.
+  assert(!browser.truncationNotice.truncated);
+  {
+    std::string over = "<feed>";
+    for (size_t i = 0; i < MAX_OPDS_FEED_ENTRIES + 3; ++i) over += book;
+    HttpDownloader::response = over + "</feed>";
+    browser.fetchFeed("");
+    assert(browser.state == OpdsBookBrowserActivity::BrowserState::BROWSING);
+    assert(browser.truncationNotice.truncated);
+    assert(browser.truncationNotice.shown == MAX_OPDS_FEED_ENTRIES);
+    assert(browser.truncationNotice.total == MAX_OPDS_FEED_ENTRIES + 3);
+    HttpDownloader::outcome = HttpDownloader::HTTP_ERROR;
+    browser.fetchFeed("");
+    assertEmpty(browser);
+    HttpDownloader::outcome = HttpDownloader::OK;
   }
   // Parser errors abort the transport and retain their own error message.
   HttpDownloader::response = "<feed>" + book + "</invalid>" + std::string(10000, 'x');

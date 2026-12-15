@@ -10,6 +10,11 @@
 
 - A new OPDS server starts with **Use Server Filename** on, so books are saved under the file name the server sends instead of a name the reader builds from author and title. This applies to servers added on the reader and in the web portal. Servers already saved keep their current setting, and the toggle can still be switched off per server. CrossInk's own default is off.
 
+### Fixed
+
+- The OPDS Browser now says when a catalogue page holds more entries than it can show, for example "Showing first 50 of 77 feed entries" under the list, instead of leaving the rest out without a word. The reader keeps up to 50 entries a page; the page's Next link and other pages are unaffected, and Sync missing books never had this limit, because it reads every entry. Adapted from CrossPoint #4767 for CrossInk's own OPDS parser.
+- An OPDS entry that also carries a search link (`rel="search"`) no longer opens the search address instead of its own feed. Taken from FreeInk SDK `47d644f`, part of CrossPoint 2.1.0, for CrossInk's own OPDS parser.
+
 ## [v2.0.0-library-sync.3] - 2026-12-04
 
 This fork is now built on CrossInk v2.0.0 final (released 2026-11-25). The two releases before it were built on that version's first release candidate. Everything in CrossInk's v2.0.0 notes below applies.

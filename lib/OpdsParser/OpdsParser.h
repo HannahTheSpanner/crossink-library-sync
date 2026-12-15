@@ -211,6 +211,9 @@ class OpdsParser final : public Print {
   OpdsEntryView getEntries() const { return OpdsEntryView(entries, entryCount); }
   OpdsBookView getBooks() const { return OpdsBookView(entries, entryCount); }
   bool wasTruncated() const { return truncated; }
+  // Listable entries in the page, kept or not, once the buffer ran out: the
+  // kept ones plus the ones that did not fit. 0 when nothing was dropped.
+  size_t truncatedEntryTotal() const { return omittedEntryCount == 0 ? 0 : entryCount + omittedEntryCount; }
   // Every closed <entry> element, including ones dropped for lacking a title
   // or a usable link (for example PDF-only books). Lets a caller report how
   // much of a catalogue it could not use.
@@ -246,6 +249,7 @@ class OpdsParser final : public Print {
   size_t entryCount = 0;
   size_t entriesSeen = 0;
   size_t navigationEntriesSeen = 0;
+  size_t omittedEntryCount = 0;
   OpdsEntrySink sink = nullptr;
   void* sinkContext = nullptr;
   bool sinkStopped = false;
