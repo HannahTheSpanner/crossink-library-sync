@@ -259,6 +259,14 @@ the X3 + X4 one, which does not carry the font.
   display commit it ported is part of v2.0.0 final, and v2.0.0 final
   anti-aliases text on image pages in its own way. Nothing from it is carried.
   Safe to delete once a Picco has been checked on a v2.0.0 final build.
+- `feat/a4-display-sdk-test`: an EEGO A4-only test build, cut from `main`
+  at `7ef638f` (2026-12-15). It moves the FreeInk SDK to CrossPoint 2.1.0's
+  pin (`f588436`) and adds CrossPoint #4813's Calibrate Display, to see
+  whether CrossPoint's UC8279C waveform and VCOM work reduce the A4's
+  ghosting. Tags `v<release>-a4.<n>` publish the A4's two images only, as a
+  pre-release. Not for merging: the SDK change touches every reader's
+  display driver. What to carry forward depends on the A4 result and on what
+  CrossInk adopts.
 - Merged, safe to delete: `chore/fork-maintenance`, `feat/crossink-v2.0.0`,
   `feat/crossink-v2.0.0-final`, `feat/ebgaramond-font`,
   `feat/metalio-eego-devices`, `feat/opds-library-sync`,
