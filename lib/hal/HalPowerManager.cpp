@@ -15,10 +15,6 @@
 #include <HalFrontlight.h>
 #endif
 
-#if FREEINK_DEVICE_METALIO_EINK4
-#include <MetalioEInk4Board.h>
-#endif
-
 #if FREEINK_DEVICE_PICCO
 #include <driver/gpio.h>
 #include <esp_attr.h>
@@ -102,6 +98,14 @@ bool HalPowerManager::updateBatteryCalibration() {
   return batteryCalibrationPending;
 }
 
+// Called before releasing a power lock. This never resets the auto-sleep timer.
+void HalPowerManager::deferPowerSaving(uint32_t durationMs) {
+  xSemaphoreTake(modeMutex, portMAX_DELAY);
+  graceStartedMs = millis();
+  graceDurationMs = durationMs;
+  xSemaphoreGive(modeMutex);
+}
+
 void HalPowerManager::setPowerSaving(bool enabled) {
   if (normalFreq <= 0) {
     return;  // invalid state
@@ -117,7 +121,8 @@ void HalPowerManager::setPowerSaving(bool enabled) {
     enabled = false;
   }
 
-  const bool locked = lockCount > 0;
+  if (graceDurationMs && static_cast<uint32_t>(millis() - graceStartedMs) >= graceDurationMs) graceDurationMs = 0;
+  const bool locked = lockCount > 0 || graceDurationMs != 0;
 
   if (!locked && enabled && !isLowPower) {
     LOG_DBG("PWR", "Going to low-power mode");
@@ -205,13 +210,6 @@ void HalPowerManager::startDeepSleep(HalGPIO& gpio) const {
   // deep-sleep command while its rail is still up (enterDeepSleep() in main.cpp
   // guarantees that ordering).
   freeink::PowerManager::powerDownRailsForSleep();
-
-#if FREEINK_DEVICE_METALIO_EINK4
-  // Deep sleep leaves the board, its 4G modem and audio module powered, so
-  // cut the power instead; the power button cold-boots the device. The helper
-  // returns only while USB keeps the board up, and then deep sleep follows.
-  if (!freeink::metalio::powerOff()) LOG_ERR("PWR", "Metalio power-off request failed");
-#endif
 
   // The SDK convenience helper currently isolates every GPIO after arming the
   // wake source. On the ESP32-C3 that overwrites the power pin's sleep input
@@ -312,6 +310,14 @@ uint16_t HalPowerManager::getPiccoBatteryPercentage() const {
   return _batteryEstimate.percentage();
 }
 #endif
+
+bool HalPowerManager::readBatteryPercentage(uint16_t& percent) const {
+#if FREEINK_DEVICE_PICCO
+  const BatterySampleLock lock(modeMutex);
+#endif
+  static const BatteryMonitor battery;
+  return battery.readPercentageChecked(percent);
+}
 
 uint16_t HalPowerManager::getBatteryPercentage() const {
 #if FREEINK_DEVICE_PICCO

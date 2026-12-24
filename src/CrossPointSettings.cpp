@@ -12,9 +12,6 @@
 #include <ScalableBuiltins.h>
 #include <Serialization.h>
 #include <WifiTransmitPower.h>
-#ifndef SIMULATOR
-#include <esp_mac.h>
-#endif
 
 #include <algorithm>
 #include <cstring>
@@ -27,7 +24,6 @@
 #include "QuickActions.h"
 #include "SettingsList.h"
 #include "fontIds.h"
-#include "util/DefaultDeviceName.h"
 #include "util/FrontlightSchedule.h"
 #include "util/PluginLocations.h"
 #include "util/ReaderStatusBarJson.h"
@@ -268,8 +264,9 @@ uint8_t migrateTiltDirectionValue(const uint8_t direction) {
   return direction;
 }
 
-// Model name only; getDefaultDeviceName() adds the per-reader tag.
-const char* modelDeviceName() {
+}  // namespace
+
+const char* CrossPointSettings::getDefaultDeviceName() {
 #if (defined(FREEINK_DEVICE_X4CLASSIC) && FREEINK_DEVICE_X4CLASSIC) || defined(SIMULATOR_DEVICE_X4_CLASSIC)
   return "X4 Classic";
 #elif defined(FREEINK_DEVICE_EEGO_A4) && FREEINK_DEVICE_EEGO_A4
@@ -280,34 +277,6 @@ const char* modelDeviceName() {
   if (gpio.deviceIsX3()) return "CrossInk X3";
   if (gpio.deviceIsX4()) return "CrossInk X4";
   return "CrossInk";
-}
-
-}  // namespace
-
-const char* CrossPointSettings::getDefaultDeviceName() {
-#ifdef SIMULATOR
-  return modelDeviceName();
-#else
-  // Built once, on first use after boot: the board is known by then and the
-  // factory MAC never changes. A function-local static is initialised once
-  // even when the render task and the main loop ask at the same time.
-  struct Name {
-    char text[MAX_DEVICE_NAME_LENGTH + 1];
-  };
-  static const Name name = [] {
-    Name built{};
-    const char* model = modelDeviceName();
-    uint8_t mac[6]{};
-    if (esp_efuse_mac_get_default(mac) != ESP_OK) {
-      LOG_ERR("CPS", "Factory MAC unreadable; default device name has no tag");
-      snprintf(built.text, sizeof(built.text), "%s", model);
-      return built;
-    }
-    DefaultDeviceName::format(model, DefaultDeviceName::tagFromMac(mac), built.text, MAX_DEVICE_NAME_LENGTH);
-    return built;
-  }();
-  return name.text;
-#endif
 }
 
 const char* CrossPointSettings::getEffectiveDeviceName() const {
@@ -582,14 +551,24 @@ void CrossPointSettings::toJson(JsonDocument& doc) const {
   doc["tiltPageTurnDirectionSchema"] = TILT_DIRECTION_SCHEMA_CURRENT;
   doc["clockDateHasBeenSynced"] = clockDateHasBeenSynced;
   doc["screenInverted"] = screenInverted;
+  if (darkModeAppliedBoundary != 0) doc["darkModeAppliedBoundary"] = darkModeAppliedBoundary;
   doc["pluginsEnabled"] = pluginsEnabled;
   doc["pluginHubPromptHidden"] = pluginHubPromptHidden;
+}
+
+bool CrossPointSettings::slideSwitchControlsDarkMode() const {
+#if FREEINK_DEVICE_PICCO
+  return gpio.hasToggleSwitch() && slideSwitchAction == static_cast<uint8_t>(SlideSwitchAction::NightMode);
+#else
+  return false;
+#endif
 }
 
 bool CrossPointSettings::fromJson(JsonVariantConst doc, bool importingCrossPoint) {
   std::lock_guard<std::mutex> lock(_mutex);
   // Old settings files must not retain a previously selected runtime override.
   wifiTransmitPower = 0;
+  batteryLogging = 0;
   bool needsResave = false;
   auto clamp = [](const uint8_t value, const uint8_t maxValue, const uint8_t fallback) {
     return value < maxValue ? value : fallback;
@@ -601,6 +580,7 @@ bool CrossPointSettings::fromJson(JsonVariantConst doc, bool importingCrossPoint
       ((doc["tiltPageTurnDirectionSchema"] | static_cast<uint8_t>(1)) < TILT_DIRECTION_SCHEMA_CURRENT);
   if (doc["statusBarChapterPageCount"].isNull()) applyLegacyStatusBarSettings(*this);
   screenInverted = clamp(doc["screenInverted"] | screenInverted, 2, screenInverted);
+  darkModeAppliedBoundary = doc["darkModeAppliedBoundary"] | uint64_t{0};
 
   forEachBaseSetting([&](const SettingInfo& info) {
     if (!info.key || (!info.valuePtr && !info.value16Ptr && !info.stringOffset)) return;
@@ -1564,9 +1544,7 @@ int CrossPointSettings::getReaderFontId() const {
 
 int CrossPointSettings::getBuiltInReaderFontId() const {
 #if CROSSINK_SCALABLE_FONTS
-  // Scalable built-in families are indexed like FONT_FAMILY.
-  return scalableBuiltinReaderFontId(fontFamily < FONT_FAMILY_COUNT ? fontFamily : LEXENDDECA,
-                                     closestBuiltinReaderPointSize(readerFontPointSize));
+  return scalableBuiltinReaderFontId(fontFamily == BITTER ? 1 : 0, closestBuiltinReaderPointSize(readerFontPointSize));
 #else
   const FONT_SIZE effectiveSize = getEffectiveReaderFontSize();
 

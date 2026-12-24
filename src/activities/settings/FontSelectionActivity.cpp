@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <iterator>
 
 #include "CrossPointSettings.h"
 #include "CrossPointState.h"
@@ -20,7 +21,6 @@
 #include "components/UIThemeTokens.h"
 #include "components/UiAppHelpers.h"
 #include "fontIds.h"
-#include "util/BuiltinFontFamilies.h"
 #include "util/FontFamilyLabel.h"
 
 namespace fui = freeink::ui;
@@ -60,10 +60,11 @@ void queueFontIntegrityAlert() {
 int findCurrentFontIndex(const SdCardFontRegistry* registry, const char* sdFontFamilyName, uint8_t fontFamily) {
   if (sdFontFamilyName[0] != '\0' && registry) {
     const auto& families = registry->getFamilies();
-    for (int i = 0; i < static_cast<int>(families.size()); i++) {
-      if (families[i].name == sdFontFamilyName) {
-        return CrossPointSettings::BUILTIN_FONT_COUNT + i;
-      }
+    const auto family = std::find_if(families.begin(), families.end(), [sdFontFamilyName](const auto& candidate) {
+      return candidate.name == sdFontFamilyName;
+    });
+    if (family != families.end()) {
+      return CrossPointSettings::BUILTIN_FONT_COUNT + static_cast<int>(std::distance(families.begin(), family));
     }
   }
 
@@ -97,9 +98,8 @@ void FontSelectionActivity::onEnter() {
   fonts_.reserve(CrossPointSettings::BUILTIN_FONT_COUNT + (registry_ ? registry_->getFamilyCount() : 0));
 
   constexpr auto builtinRange = BUILTIN_FONT_POINT_SIZE_RANGE;
-  for (uint8_t i = 0; i < BUILTIN_FONT_FAMILY_LABELS.size(); ++i) {
-    fonts_.push_back({fontFamilyLabel(I18N.get(BUILTIN_FONT_FAMILY_LABELS[i]), builtinRange), true, i});
-  }
+  fonts_.push_back({fontFamilyLabel(I18N.get(StrId::STR_LEXEND_DECA), builtinRange), true, 0});
+  fonts_.push_back({fontFamilyLabel(I18N.get(StrId::STR_BITTER), builtinRange), true, 1});
 
   if (registry_) {
     const auto& families = registry_->getFamilies();

@@ -22,23 +22,7 @@ StaticSemaphore_t sampleStorage, stoppedStorage, modeStorage;
 SemaphoreHandle_t sampleSignal = nullptr, stoppedSignal = nullptr, modeMutex = nullptr;
 uint64_t wakePins = 0;
 constexpr uint32_t ADC_POLL_MS = 10;
-#if FREEINK_DEVICE_METALIO_EINK4
-// The Metalio's page buttons sit behind a TCA9555 I2C expander, so each sample
-// is a Wire transfer (through the SDK's shared-bus lock) rather than a GPIO
-// read. Give the task the headroom the I2C driver needs; the board has PSRAM
-// and this static stack costs 2 KB of internal RAM once.
-constexpr uint32_t CAPTURE_STACK_BYTES = 4096;
-// No GPIO edge announces an expander button, so the task polls it. While a
-// button was pressed recently it polls at the expander helper's own 20 ms
-// sample cadence (page turns in a row stay crisp); after a few quiet seconds
-// it backs off to 100 ms, which keeps the shared I2C bus mostly idle at the
-// cost of up to 100 ms on the first press after a pause.
-constexpr uint32_t POLLED_BUTTON_ACTIVE_MS = 20;
-constexpr uint32_t POLLED_BUTTON_QUIET_MS = 100;
-constexpr uint32_t POLLED_BUTTON_ACTIVE_WINDOW_MS = 5000;
-#else
 constexpr uint32_t CAPTURE_STACK_BYTES = 2048;
-#endif
 // A separate, never-begun decoder reads existing SDK button mappings without
 // initializing touch/I2C a second time. Only this task accesses its state.
 InputManager captureDecoder;
@@ -102,23 +86,45 @@ bool waitForSignal(const uint32_t timeoutMs) {
   return xSemaphoreTake(wakeSignal, timeoutMs == 0 || ticks > 0 ? ticks : 1) == pdTRUE;
 }
 
-bool analogButtonsChanged(InputManager& input) {
-  // The SDK diagnostic sampler shares its real ADC bands with normal decoding
-  // and does not mutate button state or consume one-shot events.
+uint8_t readLadderButtons(InputManager& input) {
+  // The SDK owns the ADC bands and maps each ladder to a BTN_* index.
   InputManager::ButtonAdcSample front{}, side{};
   input.readButtonAdc(front, side);
-  for (uint8_t button = InputManager::BTN_BACK; button < InputManager::BTN_POWER; ++button) {
-    const bool pressed = front.button == button || side.button == button;
-    if (pressed != input.isPressed(button)) return true;
+  uint8_t state = 0;
+  for (const int button : {front.button, side.button}) {
+    if (button >= InputManager::BTN_BACK && button < InputManager::BTN_POWER) state |= 1u << button;
   }
   const auto& pins = BoardConfig::ACTIVE.input;
-  return pins.power >= 0 &&
-         ((digitalRead(pins.power) == (pins.powerActiveHigh ? HIGH : LOW)) != input.isPressed(InputManager::BTN_POWER));
+  if (pins.power >= 0) {
+#if FREEINK_MCU_C3
+    // The X3/X4 power pin is already configured as GPIO by InputManager::begin().
+    const int level = gpio_get_level(static_cast<gpio_num_t>(pins.power));
+#else
+    const int level = digitalRead(pins.power);
+#endif
+    if (level == (pins.powerActiveHigh ? HIGH : LOW)) state |= 1u << InputManager::BTN_POWER;
+  }
+  return state;
+}
+
+bool analogButtonsChanged(InputManager& input) {
+  const uint8_t state = readLadderButtons(input);
+  const int last = BoardConfig::ACTIVE.input.power >= 0 ? InputManager::BTN_POWER : InputManager::BTN_DOWN;
+  for (int button = InputManager::BTN_BACK; button <= last; ++button) {
+    if (static_cast<bool>(state & (1u << button)) != input.isPressed(button)) return true;
+  }
+  return false;
 }
 
 uint8_t sampleButtons(uint8_t& pulses, uint32_t& heldMs, uint32_t& powerMs) {
   pulses = 0;
   heldMs = powerMs = 0;
+#if FREEINK_MCU_C3
+  // These Xteink boards have two physical ladders and power, not a touch
+  // controller or a board button hook. Keep callbacks out of the capture task.
+  if (BoardConfig::ACTIVE.inputStyle == BoardConfig::InputStyle::XteinkAdcLadder)
+    return readLadderButtons(captureDecoder);
+#endif
   if (BoardConfig::ACTIVE.inputStyle != BoardConfig::InputStyle::DigitalConfirmPowerHold) {
     // getState() shares the SDK's pin maps and ADC bands. Firmware debounce
     // below runs on capture time, rather than on unpredictable UI polls.
@@ -158,15 +164,7 @@ void captureButtons(void*) {
     const bool analog = BoardConfig::ACTIVE.inputStyle == BoardConfig::InputStyle::XteinkAdcLadder;
     const bool sharedHeld = BoardConfig::ACTIVE.inputStyle == BoardConfig::InputStyle::DigitalConfirmPowerHold &&
                             captureDecoder.isPowerButtonPhysicallyPressed();
-#if FREEINK_DEVICE_METALIO_EINK4
-    static uint32_t lastButtonActivityMs = 0;
-    if (changed || pulses || raw != 0) lastButtonActivityMs = now;
-    const uint32_t idleMs =
-        now - lastButtonActivityMs < POLLED_BUTTON_ACTIVE_WINDOW_MS ? POLLED_BUTTON_ACTIVE_MS : POLLED_BUTTON_QUIET_MS;
-#else
-    const uint32_t idleMs = 250;
-#endif
-    const uint32_t waitMs = debouncing || (analog && held) ? 2 : analog || sharedHeld || wakePins == 0 ? 10 : idleMs;
+    const uint32_t waitMs = debouncing || (analog && held) ? 2 : analog || sharedHeld || wakePins == 0 ? 10 : 250;
     const TickType_t ticks = pdMS_TO_TICKS(waitMs);
     xSemaphoreTake(sampleSignal, ticks > 0 ? ticks : 1);
   }
@@ -286,6 +284,14 @@ void InputWake::stopCapture() {
 
 bool InputWake::capturing() { return captureEnabled; }
 
+bool InputWake::hasQueuedFrames() {
+  if (!captureEnabled) return false;
+  portENTER_CRITICAL(&bufferMux);
+  const bool pending = buttonBuffer.pending();
+  portEXIT_CRITICAL(&bufferMux);
+  return pending;
+}
+
 bool InputWake::hasPendingEdge() { return wakeSignal && uxSemaphoreGetCount(wakeSignal) != 0; }
 
 bool InputWake::hasPendingButtons() {
@@ -332,6 +338,7 @@ bool InputWake::wait(const uint32_t timeoutMs, InputManager&) {
 bool InputWake::startCapture() { return false; }
 void InputWake::stopCapture() {}
 bool InputWake::capturing() { return false; }
+bool InputWake::hasQueuedFrames() { return false; }
 bool InputWake::hasPendingButtons() { return false; }
 bool InputWake::hasPendingEdge() { return false; }
 ButtonInputBuffer::Frame InputWake::takeFrame() { return {}; }

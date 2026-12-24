@@ -25,7 +25,6 @@
 #include "components/UIThemeTokens.h"
 #include "components/UiAppHelpers.h"
 #include "fontIds.h"
-#include "network/DeviceHostname.h"
 
 namespace fui = freeink::ui;
 
@@ -245,6 +244,7 @@ void WifiSelectionActivity::onEnter() {
   lastConnectionStatusLogTime = 0;
   lastLoggedWifiStatus = -1;
   manualNetworkListRequested = false;
+  usedFirstAutoConnectionTimeout = false;
   autoAttemptedSsids.clear();
   LOG_INF("WIFI", "loading credentials free=%u maxAlloc=%u", ESP.getFreeHeap(), ESP.getMaxAllocHeap());
   const size_t savedCredentialCount = WIFI_STORE.getCredentialCount();
@@ -362,16 +362,41 @@ void WifiSelectionActivity::startWifiScan(const bool autoScan) {
   WiFi.disconnect();
   delay(100);
 
-  // Start async scan
-  const int scanStartResult = WiFi.scanNetworks(true);  // true = async scan
+  scanRetriesLeft = SCAN_RETRIES;
+  requestWifiScan();
+}
+
+void WifiSelectionActivity::requestWifiScan() {
+  scanRetryPending = false;
+  scanRequestedAt = millis();
+  const int scanStartResult = WiFi.scanNetworks(true);
   LOG_INF("WIFI", "WiFi scan requested (result=%d)", scanStartResult);
   if (scanStartResult != WIFI_SCAN_RUNNING) {
-    LOG_ERR("WIFI", "WiFi scan did not start (result=%d)", scanStartResult);
-    showWifiScanFailure();
+    LOG_DBG("WIFI", "WiFi scan did not start (result=%d)", scanStartResult);
+    handleWifiScanFailure();
   }
 }
 
+void WifiSelectionActivity::handleWifiScanFailure() {
+  // A failed join can leave the radio temporarily unable to start a scan.
+  // Give early failures another chance, but do not repeat normal scan timeouts.
+  if (scanRetriesLeft > 0 && millis() - scanRequestedAt < SCAN_REFUSED_WITHIN_MS) {
+    scanRetryPending = true;
+    return;
+  }
+  showWifiScanFailure();
+}
+
 void WifiSelectionActivity::processWifiScanResults() {
+  if (scanRetryPending) {
+    if (millis() - scanRequestedAt >= SCAN_RETRY_DELAY_MS) {
+      --scanRetriesLeft;
+      LOG_DBG("WIFI", "Retrying WiFi scan (%u retries left)", static_cast<unsigned>(scanRetriesLeft));
+      requestWifiScan();
+    }
+    return;
+  }
+
   const int16_t scanResult = WiFi.scanComplete();
 
   if (scanResult == WIFI_SCAN_RUNNING) {
@@ -381,7 +406,7 @@ void WifiSelectionActivity::processWifiScanResults() {
 
   if (scanResult == WIFI_SCAN_FAILED) {
     LOG_INF("WIFI", "WiFi scan failed");
-    showWifiScanFailure();
+    handleWifiScanFailure();
     return;
   }
 
@@ -652,9 +677,18 @@ void WifiSelectionActivity::showNetworkListFromAutoConnect() {
   requestUpdate();
 }
 
+unsigned long WifiSelectionActivity::selectConnectionTimeout() {
+  if (!autoConnecting) return CONNECTION_TIMEOUT_MS;
+  if (usedFirstAutoConnectionTimeout) return AUTO_CONNECTION_TIMEOUT_MS;
+  // This budget is once per flow, even if the pre-scan failure clears the attempted SSIDs.
+  usedFirstAutoConnectionTimeout = true;
+  return CONNECTION_TIMEOUT_MS;
+}
+
 void WifiSelectionActivity::attemptConnection() {
   state = autoConnecting ? WifiSelectionState::AUTO_CONNECTING : WifiSelectionState::CONNECTING;
   connectionStartTime = millis();
+  connectionTimeoutMs = selectConnectionTimeout();
   connectedIP.clear();
   connectionError.clear();
   lastConnectionStatusLogTime = 0;
@@ -700,8 +734,24 @@ void WifiSelectionActivity::attemptConnection() {
   WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);
   WiFi.setSortMethod(WIFI_CONNECT_AP_BY_SIGNAL);
 
-  // The Hostname setting, or "CrossPoint-Reader-<MAC>" instead of "esp32-XXXXXXXXXXXX".
-  DeviceHostname::applyStationHostname();
+  // Set hostname so routers show "CrossPoint-Reader-AABBCCDDEEFF" instead of "esp32-XXXXXXXXXXXX"
+  // The station is stopped after disconnect(true, true), so read the hardware
+  // address directly rather than depending on an active WiFi interface.
+  uint8_t mac[6] = {};
+#ifndef SIMULATOR
+  const bool macRead = esp_read_mac(mac, ESP_MAC_WIFI_STA) == ESP_OK;
+#else
+  WiFi.macAddress(mac);
+  const bool macRead = true;
+#endif
+  if (macRead) {
+    char hostname[sizeof("CrossPoint-Reader-") + 12];
+    snprintf(hostname, sizeof(hostname), "CrossPoint-Reader-%02X%02X%02X%02X%02X%02X", mac[0], mac[1], mac[2], mac[3],
+             mac[4], mac[5]);
+    WiFi.setHostname(hostname);
+  } else {
+    LOG_ERR("WIFI", "Failed to read station MAC for hostname");
+  }
 
   wl_status_t beginStatus = WL_IDLE_STATUS;
   if (selectedRequiresPassword && !enteredPassword.empty()) {
@@ -812,8 +862,7 @@ void WifiSelectionActivity::checkConnectionStatus() {
   }
 
   // Check for timeout
-  const unsigned long timeoutMs = autoConnecting ? AUTO_CONNECTION_TIMEOUT_MS : CONNECTION_TIMEOUT_MS;
-  if (millis() - connectionStartTime > timeoutMs) {
+  if (millis() - connectionStartTime > connectionTimeoutMs) {
     WiFi.disconnect();
     connectionError = tr(STR_ERROR_CONNECTION_TIMEOUT);
     LOG_INF("WIFI", "Connection timed out: ssid=%s elapsed=%lums lastStatus=%d/%s", selectedSSID.c_str(),
@@ -1174,7 +1223,7 @@ void WifiSelectionActivity::loop() {
   }
 }
 
-std::string WifiSelectionActivity::getSignalStrengthIndicator(const int32_t rssi) const {
+std::string WifiSelectionActivity::getSignalStrengthIndicator(const int32_t rssi) {
   // Convert RSSI to signal bars representation
   if (rssi >= -50) {
     return "||||";  // Excellent

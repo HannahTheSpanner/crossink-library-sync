@@ -2,7 +2,6 @@
 
 #include "sync/DocumentMatching.h"
 #include "util/ImageDisplayMode.h"
-#include "util/NetworkHostname.h"
 
 // Stream one descriptor at a time for persistence. No process-lifetime catalog,
 // and saving settings never needs a full temporary UI list.
@@ -37,6 +36,12 @@ void forEachBaseSetting(SettingVisitor visitor, void* context) {
                               CrossPointSettings::REFRESH_30, CrossPointSettings::REFRESH_NEVER}));
   add(SettingInfo::Toggle(StrId::STR_READER_DARK_MODE, &CrossPointSettings::screenInverted, "screenInverted",
                           StrId::STR_CAT_DISPLAY));
+  add(SettingInfo::Toggle(StrId::STR_DARK_MODE_SCHEDULE, &CrossPointSettings::darkModeScheduleEnabled,
+                          "darkModeScheduleEnabled", StrId::STR_CAT_DISPLAY));
+  add(SettingInfo::Value(StrId::STR_DARK_MODE_ON_AT, &CrossPointSettings::darkModeOnSlot,
+                         {0, DarkModeSchedule::kSlotCount - 1, 1}, "darkModeOnSlot", StrId::STR_CAT_DISPLAY));
+  add(SettingInfo::Value(StrId::STR_DARK_MODE_OFF_AT, &CrossPointSettings::darkModeOffSlot,
+                         {0, DarkModeSchedule::kSlotCount - 1, 1}, "darkModeOffSlot", StrId::STR_CAT_DISPLAY));
   add(SettingInfo::Enum(StrId::STR_UI_THEME, &CrossPointSettings::uiTheme,
                         {StrId::STR_THEME_CLASSIC, StrId::STR_THEME_MINIMAL, StrId::STR_THEME_DASHBOARD,
                          StrId::STR_THEME_LYRA, StrId::STR_THEME_LYRA_EXTENDED, StrId::STR_THEME_LYRA_CAROUSEL,
@@ -72,8 +77,7 @@ void forEachBaseSetting(SettingVisitor visitor, void* context) {
   // Built-in font-family entry. Replaced per-call with a registry-aware
   // version when SD fonts are installed.
   add(SettingInfo::Enum(StrId::STR_FONT_FAMILY, &CrossPointSettings::fontFamily,
-                        std::vector<StrId>(BUILTIN_FONT_FAMILY_LABELS.begin(), BUILTIN_FONT_FAMILY_LABELS.end()),
-                        "fontFamily", StrId::STR_CAT_READER));
+                        {StrId::STR_LEXEND_DECA, StrId::STR_BITTER}, "fontFamily", StrId::STR_CAT_READER));
   add(buildBuiltinFontSizeSetting());
   add(SettingInfo::Enum(StrId::STR_SD_FONT_SIZE_RANGE, &CrossPointSettings::sdFontSizeRange,
                         {StrId::STR_FONT_RANGE_TEENSY, StrId::STR_FONT_RANGE_TINY, StrId::STR_FONT_RANGE_XLARGE,
@@ -301,6 +305,8 @@ void forEachBaseSetting(SettingVisitor visitor, void* context) {
 #endif
 
   // --- System ---
+  add(SettingInfo::Toggle(StrId::STR_BATTERY_LOGGING, &CrossPointSettings::batteryLogging, "batteryLogging",
+                          StrId::STR_CAT_SYSTEM));
   add(SettingInfo::Enum(StrId::STR_WIFI_TRANSMIT_POWER, &CrossPointSettings::wifiTransmitPower,
                         {StrId::STR_DEFAULT_VALUE, StrId::STR_WIFI_TX_POWER_15, StrId::STR_WIFI_TX_POWER_8_5,
                          StrId::STR_WIFI_TX_POWER_5, StrId::STR_WIFI_TX_POWER_2},
@@ -309,17 +315,6 @@ void forEachBaseSetting(SettingVisitor visitor, void* context) {
                                                   std::end(WifiTransmitPower::TRANSMIT_POWER_LEVELS))));
   add(SettingInfo::String(StrId::STR_DEVICE_NAME, SETTINGS.deviceName, sizeof(SETTINGS.deviceName), "deviceName",
                           StrId::STR_CAT_SYSTEM));
-  {
-    // Typed text is stored as a valid hostname, on the reader and from the web
-    // portal alike; clearing it returns to the defaults.
-    SettingInfo hostname =
-        SettingInfo::String(StrId::STR_NETWORK_HOSTNAME, SETTINGS.networkHostname, sizeof(SETTINGS.networkHostname),
-                            "networkHostname", StrId::STR_CAT_SYSTEM);
-    hostname.stringSetter = [](const std::string& value) {
-      NetworkHostname::sanitise(value.c_str(), SETTINGS.networkHostname, sizeof(SETTINGS.networkHostname));
-    };
-    add(std::move(hostname));
-  }
   add(SettingInfo::Value(
       StrId::STR_TIME_TO_SLEEP, &CrossPointSettings::sleepTimeoutMinutes,
       {CrossPointSettings::MIN_SLEEP_TIMEOUT_MINUTES, CrossPointSettings::MAX_SLEEP_TIMEOUT_MINUTES, 1},

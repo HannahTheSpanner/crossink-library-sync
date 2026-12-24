@@ -50,25 +50,6 @@ namespace {
 constexpr bool TURN_OFF_SCREEN_AFTER_SLEEP_REFRESH = true;
 constexpr int sleepBuildInfoSideMargin = 20;
 
-// Sleep screens paint with a single HALF refresh (see renderDefaultSleepScreen).
-// Metalio: B/W sleep images use the full 0xF7 waveform instead of HALF (two
-// 0xFC partials), matching the clean pass before absolute gray below.
-#if FREEINK_DEVICE_METALIO_EINK4
-constexpr auto SLEEP_CLEAN_REFRESH = HalDisplay::FULL_REFRESH;
-#else
-constexpr auto SLEEP_CLEAN_REFRESH = HalDisplay::HALF_REFRESH;
-#endif
-
-// The absolute gray paint has no base pass. On Metalio the prior screen shows
-// through it after the panel sits unpowered, so clean with 0xF7 first.
-void cleanBeforeAbsoluteGray(GfxRenderer& renderer) {
-#if FREEINK_DEVICE_METALIO_EINK4
-  renderer.displayBuffer(HalDisplay::FULL_REFRESH);
-#else
-  (void)renderer;
-#endif
-}
-
 ImageToneProfile bookCoverToneProfile(const GfxRenderer& renderer) {
   if (SETTINGS.sleepScreenCoverFilter != CrossPointSettings::NO_FILTER) return ImageToneProfile::Legacy;
 #if FREEINK_DEVICE_PICCO
@@ -592,16 +573,59 @@ bool selectRandomSleepImage(SleepImageMode mode, SleepImageSelection& selection,
 
 void SleepActivity::onEnter() {
   Activity::onEnter();
+  paintSleepScreen();
+}
+
+bool SleepActivity::needsPreparationSnapshot() const {
+  return SETTINGS.usesQuickResumeSleep(fromTimeout) || SETTINGS.sleepScreen == CrossPointSettings::OVERLAY;
+}
+
+void SleepActivity::drawIndexingLabel() const {
+  if (!preparation) return;
+  const auto safe = UITheme::getInstance().getScreenSafeArea(renderer);
+  const char* label = tr(STR_INDEXING);
+  const int width = std::min(safe.width, renderer.getTextWidth(SMALL_FONT_ID, label) + 16);
+  const int height = renderer.getLineHeight(SMALL_FONT_ID) + 8;
+  const int x = safe.x + (safe.width - width) / 2;
+  const int y = safe.y + safe.height - height;
+  // Relative gray planes only lighten pixels in the monochrome base.
+  // Mask out the underlying artwork so the label stays black on white.
+  if (renderer.getRenderMode() != GfxRenderer::BW && !renderer.grayPlanesAreAbsolute()) {
+    renderer.fillRect(x, y, width, height, true);
+    return;
+  }
+  renderer.fillRect(x, y, width, height, false);
+  renderer.drawRect(x, y, width, height);
+  renderer.drawText(SMALL_FONT_ID, x + 8, y + 4, label);
+}
+
+void SleepActivity::displayMonochromeSleepScreen() const {
+  drawIndexingLabel();
+  renderer.displayBuffer(HalDisplay::HALF_REFRESH, TURN_OFF_SCREEN_AFTER_SLEEP_REFRESH);
+  monochromeFrame = true;
+}
+
+void SleepActivity::copySleepGrayPlane() const {
+  drawIndexingLabel();
+  if (renderer.getRenderMode() == GfxRenderer::GRAYSCALE_LSB)
+    renderer.copyGrayscaleLsbBuffers();
+  else
+    renderer.copyGrayscaleMsbBuffers();
+}
+
+void SleepActivity::paintSleepScreen() {
   monochromeFrame = false;
   const bool renderQuickResume = SETTINGS.usesQuickResumeSleep(fromTimeout);
 
   // Sleep screens draw directly, outside ActivityManager's normal render path.
   // Quick Resume and Page Overlay retain the current screen, including its
   // Night Mode output. Generated sleep screens use their normal polarity.
-  const bool retainPageColors = renderQuickResume || SETTINGS.sleepScreen == CrossPointSettings::OVERLAY;
+  const bool retainPageColors =
+      renderQuickResume ? quickResumeBackgroundAvailable : SETTINGS.sleepScreen == CrossPointSettings::OVERLAY;
   display.setInverted(retainPageColors && SETTINGS.screenInverted != 0);
 
   if (renderQuickResume) {
+    if (!quickResumeBackgroundAvailable) return renderDefaultSleepScreen();
     return renderLastScreenSleepScreen();
   }
 
@@ -758,8 +782,10 @@ bool SleepActivity::renderCustomSleepBmp(const std::string& path) const {
 }
 
 void SleepActivity::renderCustomSleepScreen() const {
+  if (!preparation && !preparationArtwork.empty() && renderCustomSleepBmp(preparationArtwork)) return;
   const auto tryRenderSelection = [&](const SleepImageSelection& image) {
     const bool displayed = renderCustomSleepBmp(image.path);
+    if (preparation && displayed) preparationArtwork = image.path;
     ImageFolderIndex::recordSleepAttempt(image.rotation, displayed);
     return displayed;
   };
@@ -816,8 +842,7 @@ void SleepActivity::renderDefaultSleepScreen() const {
   renderer.drawCenteredText(SMALL_FONT_ID, pageHeight / 2 + 118, visibleBuildInfo.c_str(), lightSleepScreen);
 #endif
 
-  renderer.displayBuffer(SLEEP_CLEAN_REFRESH, TURN_OFF_SCREEN_AFTER_SLEEP_REFRESH);
-  monochromeFrame = true;
+  displayMonochromeSleepScreen();
 }
 
 SleepActivity::BitmapPlacement SleepActivity::prepareSleepBitmap(Bitmap& bitmap) const {
@@ -903,22 +928,17 @@ bool SleepActivity::renderBitmapSleepScreen(Bitmap& bitmap) const {
   }
 
   if (!hasGreyscale) {
-    renderer.displayBuffer(SLEEP_CLEAN_REFRESH, TURN_OFF_SCREEN_AFTER_SLEEP_REFRESH);
-    monochromeFrame = true;
+    displayMonochromeSleepScreen();
     return true;
   }
 
+  if (!direct) drawIndexingLabel();
   // Prefer the Direct waveform where the panel implements it: it folds the B/W
   // base into the grayscale pass rather than pushing a separate base refresh
   // first. Cover tone selection is independent of the panel refresh mode.
   if (absolute) {
-    // Direct skipped the B/W draw above, so only a drawn base can be cleaned.
-    if (!direct) cleanBeforeAbsoluteGray(renderer);
     if (!(direct ? renderer.displayDirectGrayscaleBase() : renderer.displayAbsoluteGrayscaleBase())) return false;
   } else {
-    // OEM grayscale pipeline base. Must stay HALF: the gray nudge LUT is
-    // calibrated against the pixel state the single-pass HALF waveform leaves
-    // behind.
     renderer.displayGrayscaleBase(HalDisplay::HALF_REFRESH);
   }
 
@@ -928,10 +948,7 @@ bool SleepActivity::renderBitmapSleepScreen(Bitmap& bitmap) const {
       renderer.setRenderMode(GfxRenderer::BW);
       return false;
     }
-    if (mode == GfxRenderer::GRAYSCALE_LSB)
-      renderer.copyGrayscaleLsbBuffers();
-    else
-      renderer.copyGrayscaleMsbBuffers();
+    copySleepGrayPlane();
   }
   renderer.displayGrayBuffer(TURN_OFF_SCREEN_AFTER_SLEEP_REFRESH);
   renderer.setRenderMode(GfxRenderer::BW);
@@ -1013,8 +1030,7 @@ void SleepActivity::renderReadingStatsSleepScreen() const {
   if (!sleepCoverFilterInvertsGeneratedScreen()) {
     renderer.invertScreen();
   }
-  renderer.displayBuffer(SLEEP_CLEAN_REFRESH, TURN_OFF_SCREEN_AFTER_SLEEP_REFRESH);
-  monochromeFrame = true;
+  displayMonochromeSleepScreen();
 }
 
 void SleepActivity::renderMinimalSleepScreen() const {
@@ -1035,8 +1051,7 @@ void SleepActivity::renderMinimalSleepScreen() const {
   theme.drawSleepScreen(renderer, book,
                         BookStatsTracking::isEnabled(bookStatsCachePathFor(path)) ? &bookStats : nullptr,
                         progressPercent, sleepCoverFilterInvertsGeneratedScreen());
-  renderer.displayBuffer(SLEEP_CLEAN_REFRESH, TURN_OFF_SCREEN_AFTER_SLEEP_REFRESH);
-  monochromeFrame = true;
+  displayMonochromeSleepScreen();
 }
 
 void SleepActivity::renderMinimalStatsSleepScreen() const {
@@ -1057,8 +1072,7 @@ void SleepActivity::renderMinimalStatsSleepScreen() const {
   MinimalTheme theme;
   theme.drawStatsSleepScreen(renderer, book, &bookStats, &globalStats, progressPercent,
                              sleepCoverFilterInvertsGeneratedScreen());
-  renderer.displayBuffer(SLEEP_CLEAN_REFRESH, TURN_OFF_SCREEN_AFTER_SLEEP_REFRESH);
-  monochromeFrame = true;
+  displayMonochromeSleepScreen();
 }
 
 void SleepActivity::renderDashboardSleepScreen() const {
@@ -1084,8 +1098,7 @@ void SleepActivity::renderDashboardSleepScreen() const {
   DashboardTheme theme;
   theme.drawSleepScreen(renderer, book, &bookStats, &globalStats, progressPercent, chapterTitle.c_str(),
                         sleepCoverFilterInvertsGeneratedScreen());
-  renderer.displayBuffer(SLEEP_CLEAN_REFRESH, TURN_OFF_SCREEN_AFTER_SLEEP_REFRESH);
-  monochromeFrame = true;
+  displayMonochromeSleepScreen();
 }
 
 void SleepActivity::renderLastScreenSleepScreen() const {
@@ -1096,9 +1109,13 @@ void SleepActivity::renderLastScreenSleepScreen() const {
   } else {
     renderer.drawImage(MoonIcon, safe.x, safe.y + safe.height - MOONICON_HEIGHT, MOONICON_WIDTH, MOONICON_HEIGHT);
   }
-  // Only the moon differs from the displayed frame, so a differential FAST
+  drawIndexingLabel();
+  // Normally only the moon differs from the displayed frame, so a differential FAST
   // update avoids the flashing clean pass on an inverted night-mode page.
-  if (gpio.deviceIsX3()) {
+  if (cleanPreparationFrame) {
+    renderer.displayBuffer(HalDisplay::FULL_REFRESH);
+    monochromeFrame = true;
+  } else if (gpio.deviceIsX3()) {
     renderer.displayGrayscaleBase(HalDisplay::FAST_REFRESH);
   } else {
     renderer.displayBuffer(HalDisplay::FAST_REFRESH);
@@ -1107,8 +1124,7 @@ void SleepActivity::renderLastScreenSleepScreen() const {
 
 void SleepActivity::renderBlankSleepScreen() const {
   renderer.clearScreen();
-  renderer.displayBuffer(SLEEP_CLEAN_REFRESH, TURN_OFF_SCREEN_AFTER_SLEEP_REFRESH);
-  monochromeFrame = true;
+  displayMonochromeSleepScreen();
 }
 
 void SleepActivity::renderOverlaySleepScreen(Bitmap* cover) const {
@@ -1170,6 +1186,13 @@ void SleepActivity::renderOverlaySleepScreen(Bitmap* cover) const {
     hideOverlayBatteryStrip(renderer);
   }
 
+  const auto beginOverlayGrayscale = [&]() {
+    if (!renderer.supportsAbsoluteGrayscale()) return false;
+    if (renderer.supportsDirectGrayscale()) return renderer.displayDirectGrayscaleBase();
+    drawIndexingLabel();
+    return renderer.displayAbsoluteGrayscaleBase();
+  };
+
   // Step 2: Load the overlay image using the same selection logic as renderCustomSleepScreen.
   // BMP: white pixels are skipped (transparent via drawBitmap), black pixels composited on top.
   // PNG: pixels with alpha < 128 are skipped; opaque pixels are drawn with their grayscale value.
@@ -1219,14 +1242,8 @@ void SleepActivity::renderOverlaySleepScreen(Bitmap* cover) const {
       file.close();
       return OverlayDrawResult::Failed;
     }
-    const bool absoluteOverlayCover = cover && cover->hasGreyscale() &&
-                                      SETTINGS.sleepScreenCoverFilter == CrossPointSettings::NO_FILTER &&
-                                      renderer.supportsAbsoluteGrayscale();
-    // The composed frame replaces the previous screen, so clean it like the
-    // plain BMP path does before its gray planes.
-    if (absoluteOverlayCover) cleanBeforeAbsoluteGray(renderer);
-    if (absoluteOverlayCover && (renderer.supportsDirectGrayscale() ? renderer.displayDirectGrayscaleBase()
-                                                                    : renderer.displayAbsoluteGrayscaleBase())) {
+    if (cover && cover->hasGreyscale() && SETTINGS.sleepScreenCoverFilter == CrossPointSettings::NO_FILTER &&
+        beginOverlayGrayscale()) {
       bool success = true;
       for (const auto mode : {GfxRenderer::GRAYSCALE_LSB, GfxRenderer::GRAYSCALE_MSB}) {
         renderer.setRenderMode(mode);
@@ -1240,10 +1257,7 @@ void SleepActivity::renderOverlaySleepScreen(Bitmap* cover) const {
           success = false;
           break;
         }
-        if (mode == GfxRenderer::GRAYSCALE_LSB)
-          renderer.copyGrayscaleLsbBuffers();
-        else
-          renderer.copyGrayscaleMsbBuffers();
+        copySleepGrayPlane();
       }
       if (!success) {
         renderer.setRenderMode(GfxRenderer::BW);
@@ -1330,13 +1344,7 @@ void SleepActivity::renderOverlaySleepScreen(Bitmap* cover) const {
       return OverlayDrawResult::Failed;
     }
 
-    const bool absolute = renderer.supportsAbsoluteGrayscale();
-    if (!absolute) return OverlayDrawResult::Drawn;
-    cleanBeforeAbsoluteGray(renderer);
-    if (!(renderer.supportsDirectGrayscale() ? renderer.displayDirectGrayscaleBase()
-                                             : renderer.displayAbsoluteGrayscaleBase())) {
-      return OverlayDrawResult::Drawn;
-    }
+    if (!beginOverlayGrayscale()) return OverlayDrawResult::Drawn;
 
     // Absolute gray planes preserve the reader page underneath transparent PNG
     // pixels while rewriting each opaque pixel at its exact four-level tone.
@@ -1379,12 +1387,8 @@ void SleepActivity::renderOverlaySleepScreen(Bitmap* cover) const {
         LOG_ERR("SLP", "PNG grayscale decode failed for %s: %d", filename.c_str(), rc);
         return grayscaleFallback();
       }
-      if (mode == GfxRenderer::GRAYSCALE_LSB) {
-        renderer.copyGrayscaleLsbBuffers();
-        lsbCopied = true;
-      } else {
-        renderer.copyGrayscaleMsbBuffers();
-      }
+      copySleepGrayPlane();
+      if (mode == GfxRenderer::GRAYSCALE_LSB) lsbCopied = true;
     }
     renderer.displayGrayBuffer(TURN_OFF_SCREEN_AFTER_SLEEP_REFRESH);
     renderer.setRenderMode(GfxRenderer::BW);
@@ -1400,10 +1404,16 @@ void SleepActivity::renderOverlaySleepScreen(Bitmap* cover) const {
     const OverlayDrawResult result = image.isPng ? tryDrawPngOverlay(image.path) : tryDrawOverlay(image.path);
     overlayDrawn = result == OverlayDrawResult::Drawn;
     overlayCandidateFailed = overlayCandidateFailed || result == OverlayDrawResult::Failed;
+    if (preparation && overlayDrawn) preparationArtwork = image.path;
     ImageFolderIndex::recordSleepAttempt(image.rotation, overlayDrawn);
   };
 
-  if (selectPinnedSleepImage(SleepImageMode::Overlay, selection)) {
+  if (!preparation && !preparationArtwork.empty()) {
+    const auto result = isPngSleepImagePath(preparationArtwork) ? tryDrawPngOverlay(preparationArtwork)
+                                                                : tryDrawOverlay(preparationArtwork);
+    overlayDrawn = result == OverlayDrawResult::Drawn;
+  }
+  if (!overlayDrawn && selectPinnedSleepImage(SleepImageMode::Overlay, selection)) {
     trySelectedOverlay(selection);
   }
   if (!overlayDrawn && !pngOverlayFallbackMustUseDefault &&
@@ -1462,7 +1472,8 @@ void SleepActivity::renderOverlaySleepScreen(Bitmap* cover) const {
   // over the sleep image.
   const bool shouldRunGrayscalePass = shouldUseReaderPageBackground && backgroundSupportsGrayscale && !overlayDrawn &&
                                       (backgroundWasRebuilt || (overlayBackgroundAvailable && !path.empty()));
-  renderer.displayBuffer(SLEEP_CLEAN_REFRESH, !shouldRunGrayscalePass && TURN_OFF_SCREEN_AFTER_SLEEP_REFRESH);
+  drawIndexingLabel();
+  renderer.displayBuffer(HalDisplay::HALF_REFRESH, !shouldRunGrayscalePass && TURN_OFF_SCREEN_AFTER_SLEEP_REFRESH);
 
   if (!shouldRunGrayscalePass) {
     return;
@@ -1480,7 +1491,7 @@ void SleepActivity::renderOverlaySleepScreen(Bitmap* cover) const {
     renderer.restoreBwBuffer();
     return;
   }
-  renderer.copyGrayscaleLsbBuffers();
+  copySleepGrayPlane();
 
   renderer.setRenderMode(GfxRenderer::GRAYSCALE_MSB);
   if (!renderSavedReaderPage()) {
@@ -1489,7 +1500,7 @@ void SleepActivity::renderOverlaySleepScreen(Bitmap* cover) const {
     renderer.restoreBwBuffer();
     return;
   }
-  renderer.copyGrayscaleMsbBuffers();
+  copySleepGrayPlane();
 
   renderer.displayGrayBuffer(TURN_OFF_SCREEN_AFTER_SLEEP_REFRESH);
   renderer.setRenderMode(GfxRenderer::BW);

@@ -128,10 +128,7 @@ void SdCardFontSystem::begin(GfxRenderer& renderer, const bool loadReaderFont) {
 
 int SdCardFontSystem::ensureBuiltInReaderFont(GfxRenderer& renderer) {
 #if CROSSINK_SCALABLE_FONTS
-  // Scalable built-in families are indexed like CrossPointSettings::FONT_FAMILY.
-  ensureScalableBuiltinFamily(renderer, SETTINGS.fontFamily < CrossPointSettings::FONT_FAMILY_COUNT
-                                            ? SETTINGS.fontFamily
-                                            : CrossPointSettings::LEXENDDECA);
+  ensureScalableBuiltinFamily(renderer, SETTINGS.fontFamily == CrossPointSettings::BITTER ? 1 : 0);
 #else
   (void)renderer;
 #endif
@@ -496,7 +493,18 @@ DictionaryFontActivation SdCardFontSystem::activateDictionaryFont(GfxRenderer& r
   return {readerFontId, false};
 }
 
-int SdCardFontSystem::restoreReaderFont(GfxRenderer& renderer) {
+int SdCardFontSystem::restoreReaderFont(GfxRenderer& renderer) { return restoreReaderFont(renderer, false); }
+
+void SdCardFontSystem::retryReaderBitmapLayout(GfxRenderer& renderer, const int layoutFontId) {
+  if (!layoutFontId || renderer.getFontMap().count(layoutFontId) || !manager_.hasMissingContentSizes() ||
+      manager_.currentFamilyName() != SETTINGS.sdFontFamilyName) {
+    return;
+  }
+  LOG_DBG("SDFS", "Retrying reader bitmap sizes after dictionary lookup");
+  restoreReaderFont(renderer, true);
+}
+
+int SdCardFontSystem::restoreReaderFont(GfxRenderer& renderer, const bool retryContentSizes) {
 #if CROSSINK_SCALABLE_FONTS
   ScalableFontAccess access;
 #endif
@@ -530,7 +538,8 @@ int SdCardFontSystem::restoreReaderFont(GfxRenderer& renderer) {
     return ensureBuiltInReaderFont(renderer);
   }
 
-  if (manager_.currentFamilyName() != familyName || manager_.currentPointSize() != selectedPointSize) {
+  if (retryContentSizes || manager_.currentFamilyName() != familyName ||
+      manager_.currentPointSize() != selectedPointSize) {
     if (!manager_.currentFamilyName().empty()) manager_.unloadAll(renderer);
     // Discover just the body and two candidates, rather than allocating the
     // whole catalog on a tight dictionary-return heap. At most three short
