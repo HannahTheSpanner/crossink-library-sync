@@ -32,7 +32,10 @@ class OpdsJsonParser final : public Print {
   void flush() override;
 
   bool error() const;
-  bool truncated() const { return feedTruncated; }
+  bool truncated() const { return omittedEntryCount != 0; }
+  // Listable entries in the page, kept or not, once the buffer or the string
+  // budget ran out. 0 when nothing was dropped.
+  size_t truncatedEntryTotal() const { return omittedEntryCount == 0 ? 0 : entryCount + omittedEntryCount; }
   // True when a sink stopped the parse (see OpdsParserError::SINK_ABORTED).
   bool sinkAborted() const { return sinkStopped; }
   // True when the feed held publications inside groups (previews).
@@ -137,7 +140,8 @@ class OpdsJsonParser final : public Print {
   uint8_t depth = 0;
   bool sawRoot = false;
   bool errorOccured = false;
-  bool feedTruncated = false;
+  // Listable entries dropped for lack of room (see truncatedEntryTotal()).
+  size_t omittedEntryCount = 0;
 
   char pendingKey[24] = {0};
 
@@ -175,7 +179,7 @@ class OpdsJsonParser final : public Print {
     const size_t bytes =
         entry.title.size() + entry.author.size() + entry.href.size() + entry.id.size() + entry.selfHref.size();
     if (bytes > MAX_ENTRY_STRING_BYTES - entryStringBytes) {
-      feedTruncated = true;
+      ++omittedEntryCount;
       return;
     }
     entryStringBytes += bytes;

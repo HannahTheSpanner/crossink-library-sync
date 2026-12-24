@@ -17,6 +17,7 @@
 #include "network/HttpDownloader.h"
 #include "network/OpdsCatalogClient.h"
 #include "util/ButtonNavigator.h"
+#include "util/OpdsTruncationNotice.h"
 
 /**
  * Activity for browsing and downloading books from an OPDS server.
@@ -84,6 +85,8 @@ class OpdsBookBrowserActivity final : public Activity {
   // Row 0 can be "Sync missing books": bulk-download what syncFeedUrl lists
   // and the card lacks (OpdsLibrarySyncActivity).
   bool hasSyncRow = false;
+  // Set when the page had more entries than the array holds; noted under the list.
+  OpdsTruncationNotice truncationNotice;
   // List rows: the leading rows, then the parsed entries (plus next page).
   size_t rowCount() const { return leadingRowCount + entryCount; }
   OpdsEntry& rowEntry(const size_t row) {
@@ -108,12 +111,16 @@ class OpdsBookBrowserActivity final : public Activity {
   std::string feedRootPath;
   std::string feedTitle;
   std::string searchTemplate;
-  std::string searchBaseUrl;  // Final feed/descriptor URL; templates remain unencoded until expansion.
+  std::string searchDescriptionUrl;  // Resolved against the feed, fetched only when searching.
+  std::string searchBaseUrl;         // Final feed/descriptor URL; templates remain unencoded until expansion.
   int selectorIndex = 0;
   std::string errorMessage;
   std::string statusMessage;
   size_t downloadProgress = 0;
   size_t downloadTotal = 0;
+  freeink::ui::Rect downloadProgressRect{};
+  freeink::ui::Rect lastDownloadProgressRect{};
+  GfxRenderer::Orientation lastDownloadOrientation{};
 
   OpdsCatalogClient catalogClient;
   OpdsServer server;  // Copied at construction — safe even if the store changes during browsing
@@ -159,6 +166,7 @@ class OpdsBookBrowserActivity final : public Activity {
   static void onCancelEvent(const freeink::ui::ActionEvent& event, void* user);
   void screenHeader(UiApp::ScreenType& screen, bool withSearch);
   void buildBrowsingScreen(UiApp::ScreenType& screen);
+  void buildTruncationNotice(UiApp::ScreenType& screen);
   static void provideRow(void* user, uint16_t index, freeink::ui::ListItem& item);
   static void onDescriptionEvent(const freeink::ui::ActionEvent& event, void* user);
   void scrollDescription(int direction);
@@ -186,6 +194,8 @@ class OpdsBookBrowserActivity final : public Activity {
   void downloadBook(DownloadRequest request, const std::string& approvedPath = "");
   void finishDownload(DownloadRequest request, HttpDownloader::DownloadError result, const std::string& resolvedPath);
   void restoreCatalogAfterDownload();
+  bool hasSearch() const { return !searchTemplate.empty() || !searchDescriptionUrl.empty(); }
+  bool ensureSearchTemplate();
   void launchSearch();
   void performSearch(const std::string& query);
   bool preventAutoSleep() override;

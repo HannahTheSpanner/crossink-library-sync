@@ -96,6 +96,10 @@ struct WifiSelectionActivity {
   WifiSelectionState state = WifiSelectionState::CONNECTION_FAILED;
   std::string selectedSSID = "test network", enteredPassword = " A!@#$%^&*() z ";
   std::string connectedIP = "old", connectionError = "old";
+  // v2.1.0 picks a longer timeout for the first saved network; its choice is
+  // not under test here.
+  unsigned long connectionTimeoutMs = 0;
+  unsigned long selectConnectionTimeout() { return 1; }
   void requestUpdate() {}
   void handleAutoConnectFailure() { autoFailureHandled = true; }
   void attemptConnection();

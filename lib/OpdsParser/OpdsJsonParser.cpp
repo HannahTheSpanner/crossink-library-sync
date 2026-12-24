@@ -250,12 +250,16 @@ void OpdsJsonParser::beginGroup() {
 void OpdsJsonParser::endGroup() {
   // Field order in the group object is not guaranteed, so the heading and the
   // "see all" entry are applied only once the whole group has been read.
-  if (!groupSelfHref.empty() && entryCount < entryLimit) {
-    OpdsEntry seeAll;
-    seeAll.type = OpdsEntryType::NAVIGATION;
-    seeAll.title = groupTitle.empty() ? groupSelfHref : groupTitle;
-    seeAll.href = std::move(groupSelfHref);
-    append(std::move(seeAll));
+  if (!groupSelfHref.empty()) {
+    if (entryCount < entryLimit) {
+      OpdsEntry seeAll;
+      seeAll.type = OpdsEntryType::NAVIGATION;
+      seeAll.title = groupTitle.empty() ? groupSelfHref : groupTitle;
+      seeAll.href = std::move(groupSelfHref);
+      append(std::move(seeAll));
+    } else {
+      ++omittedEntryCount;
+    }
   }
   groupTitle.clear();
   groupSelfHref.clear();
@@ -465,7 +469,7 @@ void OpdsJsonParser::commitFeedLink() {
 void OpdsJsonParser::commitNavLink() {
   if (link.href.empty() || link.title.empty()) return;
   if (entryCount >= entryLimit) {
-    feedTruncated = true;
+    ++omittedEntryCount;
     return;
   }
   OpdsEntry entry;
@@ -482,7 +486,7 @@ void OpdsJsonParser::commitGroupLink() {
 void OpdsJsonParser::commitFacetLink() {
   if (link.href.empty() || link.title.empty()) return;
   if (entryCount >= entryLimit) {
-    feedTruncated = true;
+    ++omittedEntryCount;
     return;
   }
   OpdsEntry entry;
@@ -554,7 +558,7 @@ void OpdsJsonParser::commitPublication() {
   if (inGroup) sawGroupedPublication = true;
   if (inGroup && ++groupPubCount > MAX_GROUP_PREVIEW) return;
   if (entryCount >= entryLimit) {
-    feedTruncated = true;
+    ++omittedEntryCount;
     return;
   }
   currentEntry.type = OpdsEntryType::BOOK;

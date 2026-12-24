@@ -12,14 +12,37 @@ checks is in CrossInk's guide:
 [EEGO A4 Hardware and Validation](./development/eego-a4-hardware.md).
 
 What this fork adds on the A4 is the same as on every other reader: Sync
-missing books, the OPDS fixes and the EB Garamond font. It also publishes one
+Missing Books, the OPDS fixes and the EB Garamond font. It also publishes one
 extra file, described below. This fork's A4 build has not been run on an A4.
+
+## Ghosting and Calibrate Display Voltage
+
+CrossInk v2.1.0 carries the A4 display work from CrossPoint 2.1.0: a newer
+display driver (page turns driven closer to the stock firmware's waveform)
+and **Settings > System > Advanced > Calibrate Display Voltage**, which
+measures the panel's common voltage (VCOM) and keeps the result. Until a
+calibration has run, the driver uses the stock value. This fork's builds from
+`v2.1.0-library-sync.1` on include both, so the separate A4 display test
+branch this fork had for CrossInk v2.0.0 is no longer needed.
 
 ## Installing
 
-CrossInk publishes only an application image for the A4. Each release of this
-fork also carries `firmware-eego_a4-full.bin`, which holds the bootloader,
-partition table and application in one file.
+Each release of this fork has two files for the A4. Which one to use depends
+on what the reader is running now:
+
+| The A4 is running | File | How |
+| --- | --- | --- |
+| CrossInk v2.0.0 or later, official or this fork's | `firmware-eego_a4.bin` | SD Card Firmware Update |
+| The stock firmware | `firmware-eego_a4-full.bin` | esptool over USB |
+| `v2.0.0-library-sync.1` or `.2` of this fork | `firmware-eego_a4-full.bin` | esptool over USB |
+
+`firmware-eego_a4.bin` is the application on its own, which is all CrossInk
+publishes for the A4. `firmware-eego_a4-full.bin` is a whole-flash image:
+bootloader, partition table and application in one file, written at offset
+`0x0`. Only esptool, or another tool that writes a raw file at an offset, can
+install it. SD Card Firmware Update and installers that take an application
+file reject it: the file starts with the bootloader, whose header declares
+about 19 KB, so they report an invalid file or a size that does not match.
 
 **From the stock firmware.** Back up the stock firmware first with
 `esptool read-flash` if you may want it back, then write the full image over
