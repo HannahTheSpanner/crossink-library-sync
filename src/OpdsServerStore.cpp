@@ -83,6 +83,8 @@ bool OpdsServerStore::fromJson(JsonVariantConst doc) {
     server.name = obj["name"] | "";
     server.url = obj["url"] | "";
     server.username = obj["username"] | "";
+    // A stored server predating the toggle was saved under generated names; only new servers default on.
+    server.useServerFilename = false;
     if (!applyOpdsFilenameSettings(obj, server)) {
       LOG_ERR("OPS", "Invalid OPDS server filename option");
       servers.clear();
@@ -155,6 +157,7 @@ bool OpdsServerStore::migrateFromSettings() {
   server.url = SETTINGS.opdsServerUrl;
   server.username = SETTINGS.opdsUsername;
   server.password = SETTINGS.opdsPassword;
+  server.useServerFilename = false;  // An existing server keeps the names it has been saving under.
   servers.push_back(std::move(server));
 
   if (saveToFile()) {

@@ -23,7 +23,9 @@ struct OpdsServer {
   std::string password;  // Plaintext in memory; obfuscated with hardware key on disk
   OpdsFilenameFormat filenameFormat = OpdsFilenameFormat::AUTHOR_TITLE;
   std::string downloadFolder;  // Empty: shared default; '/': SD root
-  bool useServerFilename = false;
+  // On for a server added on this firmware. A stored server without the field keeps the
+  // generated name it has always had (see OpdsServerStore::fromJson).
+  bool useServerFilename = true;
 };
 
 // Missing fields preserve current values; legacy server_filename enables the toggle.
