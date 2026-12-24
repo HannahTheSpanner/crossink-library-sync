@@ -221,26 +221,31 @@ are the ones to look for in `git log 0761a507..main`.
   it shows the commit the image was built from. Giving the images the fork's
   own version would fix that, but Check for Updates compares that string with
   CrossInk's releases, so it needs thought first.
-- Flash room for EB Garamond. See Flash headroom for the v2.1.0 figures. If
-  a CrossInk release no longer fits with the font built in, the choices are
-  fewer built-in styles, a smaller character set, or the SD font pack on
-  those boards as on the X3 and X4.
+- Flash room for EB Garamond. On v2.1.0 the X4 Pro has 33 KB free and the
+  A4 43 KB (see Flash headroom), against the font's 610 KB. If a CrossInk
+  release no longer fits with the font built in, the choices are fewer
+  built-in styles, a smaller character set, or the SD font pack on those
+  boards as on the X3 and X4. Worth deciding before the next port.
 
 ## Flash headroom
 
-Image sizes as built for the v2.0.0 final port (pull request #6). Every board
-but the Picco has a 6,553,600-byte app partition, and
+Image sizes as built for the v2.1.0 port, with v2.0.0 final's for
+comparison. Every board but the Picco has a 6,553,600-byte app partition, and
 `scripts/check_firmware_size.py` fails the build when an image does not fit.
 
-| Image | Size (bytes) | Free (bytes) |
-| --- | ---: | ---: |
-| X3 + X4 | 6,347,904 | 205,696 |
-| X4 Classic | 6,302,816 | 250,784 |
-| X4 Pro | 6,439,680 | 113,920 |
-| Sticky | 6,346,880 | 206,720 |
-| EEGO Reader A4 | 6,432,944 | 120,656 |
-| Metalio E-Ink 4 | 6,418,880 | 134,720 |
-| Picco (15,138,816-byte partition) | 6,452,848 | 8,685,968 |
+| Image | Size (bytes) | Free (bytes) | Free on v2.0.0 final |
+| --- | ---: | ---: | ---: |
+| X3 + X4 | 6,249,584 | 304,016 | 205,696 |
+| X4 Classic | 6,371,168 | 182,432 | 250,784 |
+| X4 Pro | 6,520,176 | 33,424 | 113,920 |
+| Sticky | 6,418,144 | 135,456 | 206,720 |
+| EEGO Reader A4 | 6,510,416 | 43,184 | 120,656 |
+| Metalio E-Ink 4 | 6,484,640 | 68,960 | 134,720 |
+| Picco (15,138,816-byte partition) | 6,518,752 | 8,620,064 | 8,685,968 |
+
+The X4 Pro and the A4 are within 0.7% of their partition. CrossInk's next
+release may not fit beside EB Garamond on them (see Open questions). The
+X3 + X4 image shrank with v2.1.0's smaller C3 firmware.
 
 EB Garamond's four built-in styles take 609,716 bytes of every image except
 the X3 + X4 one, which does not carry the font.
