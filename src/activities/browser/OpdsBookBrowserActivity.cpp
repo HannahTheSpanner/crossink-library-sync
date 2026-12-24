@@ -492,6 +492,7 @@ void OpdsBookBrowserActivity::screenHeader(UiApp::ScreenType& screen, const bool
 
 void OpdsBookBrowserActivity::buildBrowsingScreen(UiApp::ScreenType& screen) {
   screenHeader(screen, true);
+  buildTruncationNotice(screen);
 
   if (rowCount() == 0) {
     screen.centeredText(tr(STR_NO_ENTRIES), screen.theme().bodyText);
@@ -513,6 +514,20 @@ void OpdsBookBrowserActivity::buildBrowsingScreen(UiApp::ScreenType& screen) {
   topIndex = scrollListBy(topIndex, 0, visibleRows, static_cast<int>(rowCount()));  // clamp to range
   props.topIndex = static_cast<uint16_t>(topIndex);
   screen.list(props);
+}
+
+// One line above the button hints when the page had more entries than fit
+// (CrossPoint #4767). The theme's text style ellipsizes a line that is too wide.
+void OpdsBookBrowserActivity::buildTruncationNotice(UiApp::ScreenType& screen) {
+  char countText[80];
+  const char* message = truncationNotice.text(countText, sizeof(countText), tr(STR_OPDS_FEED_ENTRY_LIMIT_FORMAT),
+                                              tr(STR_OPDS_FEED_ITEMS_TRUNCATED));
+  if (!message) return;
+  const auto& theme = screen.theme();
+  fui::TextStyle style = theme.smallText;
+  style.align = fui::TextAlign::Center;
+  const int16_t lh = screen.target().lineHeight(style.font);
+  screen.target().text(screen.takeBottom(lh, theme.spaceMd), message, style);
 }
 
 void OpdsBookBrowserActivity::provideRow(void* user, const uint16_t index, fui::ListItem& item) {
@@ -899,8 +914,9 @@ void OpdsBookBrowserActivity::fetchFeed(const std::string& path) {
   for (size_t i = 0; i < entryCount; ++i) {
     if (entries[i].type == OpdsEntryType::NAVIGATION) replaceFolderEmoji(entries[i].title);
   }
-  if (parser->wasTruncated()) {
-    LOG_DBG("OPDS", "Feed truncated to %zu entries", entryCount);
+  truncationNotice = {parser->wasTruncated(), entryCount, parser->truncatedEntryTotal()};
+  if (truncationNotice.truncated) {
+    LOG_INF("OPDS", "Feed truncated to %zu of %zu entries", entryCount, truncationNotice.total);
   }
 
   // Leading rows in display order: the sync row first, then the page links.
@@ -945,6 +961,7 @@ void OpdsBookBrowserActivity::clearEntries() {
   hasPrevPageRow = false;
   hasNextPageRow = false;
   hasSyncRow = false;
+  truncationNotice.clear();
 }
 
 void OpdsBookBrowserActivity::addLeadingRow(std::string title, std::string href) {

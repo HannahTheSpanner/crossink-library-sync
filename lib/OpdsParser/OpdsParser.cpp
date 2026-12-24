@@ -197,6 +197,7 @@ void OpdsParser::clear() {
   entryCount = 0;
   entriesSeen = 0;
   navigationEntriesSeen = 0;
+  omittedEntryCount = 0;
   sinkStopped = false;
   truncated = false;
   searchTemplate.clear();
@@ -401,6 +402,7 @@ void XMLCALL OpdsParser::endElement(void* userData, const XML_Char* name) {
         self->entries[self->entryCount++] = std::move(self->currentEntry);
       } else {
         self->truncated = true;
+        ++self->omittedEntryCount;
       }
     }
     self->inEntry = false;
