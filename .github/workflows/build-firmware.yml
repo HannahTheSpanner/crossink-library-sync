@@ -64,6 +64,8 @@ jobs:
             targets="$targets MetalioEInk4FirmwareBoardTagTest"
           fi
           if [ -d test/minibidi_arabic ]; then targets="$targets MiniBidiArabicTest"; fi
+          # The per-reader tag on the default Device Name.
+          if [ -d test/default_device_name ]; then targets="$targets DefaultDeviceNameTest"; fi
           cmake --build build-tests -j4 --target $targets
 
       # "Opds" also selects the OPDS feed recovery harness, which compiles the
@@ -72,7 +74,7 @@ jobs:
       - name: Run OPDS, TLS, download and board tag tests
         run: >-
           ctest --test-dir build-tests --output-on-failure
-          -R "Opds|TlsRecordReserve|HttpDownloader|^MetalioEInk4\.|^MixedDirection\."
+          -R "Opds|TlsRecordReserve|HttpDownloader|^MetalioEInk4\.|^MixedDirection\.|^DefaultDeviceName\."
 
   firmware:
     name: Firmware (${{ matrix.device }})
