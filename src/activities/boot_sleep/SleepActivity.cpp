@@ -50,6 +50,25 @@ namespace {
 constexpr bool TURN_OFF_SCREEN_AFTER_SLEEP_REFRESH = true;
 constexpr int sleepBuildInfoSideMargin = 20;
 
+// Sleep screens paint with a single HALF refresh (see renderDefaultSleepScreen).
+// Metalio: B/W sleep images use the full 0xF7 waveform instead of HALF (two
+// 0xFC partials), matching the clean pass before absolute gray below.
+#if FREEINK_DEVICE_METALIO_EINK4
+constexpr auto SLEEP_CLEAN_REFRESH = HalDisplay::FULL_REFRESH;
+#else
+constexpr auto SLEEP_CLEAN_REFRESH = HalDisplay::HALF_REFRESH;
+#endif
+
+// The absolute gray paint has no base pass. On Metalio the prior screen shows
+// through it after the panel sits unpowered, so clean with 0xF7 first.
+void cleanBeforeAbsoluteGray(GfxRenderer& renderer) {
+#if FREEINK_DEVICE_METALIO_EINK4
+  renderer.displayBuffer(HalDisplay::FULL_REFRESH);
+#else
+  (void)renderer;
+#endif
+}
+
 ImageToneProfile bookCoverToneProfile(const GfxRenderer& renderer) {
   if (SETTINGS.sleepScreenCoverFilter != CrossPointSettings::NO_FILTER) return ImageToneProfile::Legacy;
 #if FREEINK_DEVICE_PICCO
@@ -601,7 +620,7 @@ void SleepActivity::drawIndexingLabel() const {
 
 void SleepActivity::displayMonochromeSleepScreen() const {
   drawIndexingLabel();
-  renderer.displayBuffer(HalDisplay::HALF_REFRESH, TURN_OFF_SCREEN_AFTER_SLEEP_REFRESH);
+  renderer.displayBuffer(SLEEP_CLEAN_REFRESH, TURN_OFF_SCREEN_AFTER_SLEEP_REFRESH);
   monochromeFrame = true;
 }
 
@@ -937,8 +956,13 @@ bool SleepActivity::renderBitmapSleepScreen(Bitmap& bitmap) const {
   // base into the grayscale pass rather than pushing a separate base refresh
   // first. Cover tone selection is independent of the panel refresh mode.
   if (absolute) {
+    // Direct skipped the B/W draw above, so only a drawn base can be cleaned.
+    if (!direct) cleanBeforeAbsoluteGray(renderer);
     if (!(direct ? renderer.displayDirectGrayscaleBase() : renderer.displayAbsoluteGrayscaleBase())) return false;
   } else {
+    // OEM grayscale pipeline base. Must stay HALF: the gray nudge LUT is
+    // calibrated against the pixel state the single-pass HALF waveform leaves
+    // behind.
     renderer.displayGrayscaleBase(HalDisplay::HALF_REFRESH);
   }
 
@@ -1186,10 +1210,16 @@ void SleepActivity::renderOverlaySleepScreen(Bitmap* cover) const {
     hideOverlayBatteryStrip(renderer);
   }
 
+  // The composed frame replaces the previous screen, so it is cleaned like the
+  // plain BMP path before its gray planes (a no-op except on the Metalio).
   const auto beginOverlayGrayscale = [&]() {
     if (!renderer.supportsAbsoluteGrayscale()) return false;
-    if (renderer.supportsDirectGrayscale()) return renderer.displayDirectGrayscaleBase();
+    if (renderer.supportsDirectGrayscale()) {
+      cleanBeforeAbsoluteGray(renderer);
+      return renderer.displayDirectGrayscaleBase();
+    }
     drawIndexingLabel();
+    cleanBeforeAbsoluteGray(renderer);
     return renderer.displayAbsoluteGrayscaleBase();
   };
 
@@ -1473,7 +1503,7 @@ void SleepActivity::renderOverlaySleepScreen(Bitmap* cover) const {
   const bool shouldRunGrayscalePass = shouldUseReaderPageBackground && backgroundSupportsGrayscale && !overlayDrawn &&
                                       (backgroundWasRebuilt || (overlayBackgroundAvailable && !path.empty()));
   drawIndexingLabel();
-  renderer.displayBuffer(HalDisplay::HALF_REFRESH, !shouldRunGrayscalePass && TURN_OFF_SCREEN_AFTER_SLEEP_REFRESH);
+  renderer.displayBuffer(SLEEP_CLEAN_REFRESH, !shouldRunGrayscalePass && TURN_OFF_SCREEN_AFTER_SLEEP_REFRESH);
 
   if (!shouldRunGrayscalePass) {
     return;
