@@ -618,9 +618,9 @@ inline SettingInfo buildSideButtonActionSetting(const StrId nameId, uint8_t Cros
 // UI consumers own their descriptors; persistence visits and releases each entry.
 // Counts include conditional publisher-font, touch and slide-switch entries.
 #if CROSSINK_SCALABLE_FONTS
-inline constexpr size_t BASE_SETTINGS_CAPACITY = 114 + (CROSSINK_APP_CAP_TOUCH ? 5 : 0);
+inline constexpr size_t BASE_SETTINGS_CAPACITY = 115 + (CROSSINK_APP_CAP_TOUCH ? 5 : 0);
 #else
-inline constexpr size_t BASE_SETTINGS_CAPACITY = 113 + (CROSSINK_APP_CAP_TOUCH ? 5 : 0);
+inline constexpr size_t BASE_SETTINGS_CAPACITY = 114 + (CROSSINK_APP_CAP_TOUCH ? 5 : 0);
 #endif
 
 #if FREEINK_DEVICE_PICCO
@@ -1165,12 +1165,13 @@ inline std::vector<SettingInfo> buildSystemSettingsParentList(const std::vector<
 inline std::vector<SettingInfo> buildSystemAdvancedSettingsList(const std::vector<SettingInfo>& allSettings) {
   std::vector<SettingInfo> settings;
 #if FREEINK_DEVICE_EEGO_A4
-  settings.reserve(3);
+  settings.reserve(4);
 #else
-  settings.reserve(2);
+  settings.reserve(3);
 #endif
   addSettingByKey(settings, allSettings, "wifiTransmitPower");
   addSettingByKey(settings, allSettings, "batteryLogging");
+  addSettingByKey(settings, allSettings, "networkHostname");
 #if FREEINK_DEVICE_EEGO_A4
   settings.push_back(SettingInfo::Action(StrId::STR_EEGO_DISPLAY_CALIBRATION, SettingAction::EegoDisplayCalibration));
 #endif

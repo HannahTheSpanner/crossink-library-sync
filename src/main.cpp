@@ -127,6 +127,7 @@ inline esp_sleep_wakeup_cause_t esp_sleep_get_wakeup_cause() { return ESP_SLEEP_
 #include "network/UsbSerialFileTransfer.h"
 #ifndef SIMULATOR
 #include "WifiCredentialStore.h"
+#include "network/DeviceHostname.h"
 #include "network/SleepBookSync.h"
 #include "network/WifiUtils.h"
 #endif
@@ -1295,6 +1296,8 @@ bool connectForSleepSync() {
     LOG_ERR("SLP", "Could not enable Wi-Fi for sleep sync");
     return false;
   }
+  // The Hostname setting, as for every other station join.
+  DeviceHostname::applyStationHostname();
   WiFi.begin(credential->ssid.c_str(), credential->password.c_str());
   constexpr uint32_t JOIN_TIMEOUT_MS = 10000;
   const uint32_t started = millis();

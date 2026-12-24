@@ -14,10 +14,8 @@
 #include "components/CompactHeader.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
-
-namespace {
-constexpr const char* HOSTNAME = "crosspoint";
-}  // namespace
+#include "network/DeviceHostname.h"
+#include "util/NetworkHostname.h"
 
 void CalibreConnectActivity::onEnter() {
   Activity::onEnter();
@@ -85,10 +83,12 @@ void CalibreConnectActivity::startWebServer() {
     requestUpdate();
   }
 
+  char hostname[NetworkHostname::kMaxLength + 1];
+  DeviceHostname::mdnsName(hostname, sizeof(hostname));
   MDNS.end();
-  if (MDNS.begin(HOSTNAME)) {
+  if (MDNS.begin(hostname)) {
     // mDNS is optional for the Calibre plugin but still helpful for users.
-    LOG_DBG("CAL", "mDNS started: http://%s.local/", HOSTNAME);
+    LOG_DBG("CAL", "mDNS started: http://%s.local/", hostname);
   }
 
   webServer.reset(new CrossPointWebServer());

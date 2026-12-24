@@ -376,6 +376,8 @@ Which entries you see depends on your device. Button devices show **Front Button
 
 - **WiFi Networks**: Save the Wi-Fi networks the device uses for file transfers and firmware updates.
 
+- **Advanced**: **Hostname** names the reader on your network: in your router's list of devices, and as `<name>.local` for the web portal (File Transfer). Letters, digits and hyphens only; spaces, underscores and dots become hyphens and anything else is dropped, so `Hannah's X4` is saved as `Hannahs-X4`. Clear it to go back to the defaults, `CrossPoint-Reader-<hardware address>` in the router and `crosspoint.local`. It applies from the next Wi-Fi connection.
+
 - **Sync Server**: Account and options for syncing book progress with CrossPoint Sync or a KOReader-compatible server, plus reading stats and clippings on CrossPoint Sync. The sync actions themselves are in [File Transfer](#35-file-transfer-screen). See [Reading Stats Sync](reading-stats-sync.md). **Smart sync** is the default for new setups and settles simple cases for you. Setups migrated from older versions keep **Ask on conflicts**; you can switch **Sync Behavior** at any time.
 
 - **OPDS Servers**: Manage one or more OPDS [(Open Publication Distribution System)](https://en.wikipedia.org/wiki/Open_Publication_Distribution_System) libraries (online book catalogs) for browsing and downloading books. See [OPDS Servers (Multiple Libraries)](#365-opds-servers-multiple-libraries) below.
